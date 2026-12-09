@@ -1,0 +1,54 @@
+name: florist-cost-tracker
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-florist}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-florist}
+      POSTGRES_DB: ${POSTGRES_DB:-florist}
+    volumes:
+      # named volume: data survives `docker compose down` / `up`
+      - db_data:/var/lib/postgresql/data
+    ports:
+      # exposed for local dev on the host (`npm run dev`); the app container
+      # itself always connects via the internal `db` hostname
+      - "${POSTGRES_PORT:-5432}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-florist} -d ${POSTGRES_DB:-florist}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      # inside the compose network the database is reachable as `db`
+      DATABASE_URL: postgresql://${POSTGRES_USER:-florist}:${POSTGRES_PASSWORD:-florist}@db:5432/${POSTGRES_DB:-florist}?schema=public
+      UPLOAD_DIR: /app/uploads
+      AI_PROVIDER: ${AI_PROVIDER:-mock}
+      AI_API_KEY: ${AI_API_KEY:-}
+      AI_BASE_URL: ${AI_BASE_URL:-}
+      AI_MODEL: ${AI_MODEL:-}
+    volumes:
+      # named volume: receipt files survive `docker compose down` / `up`
+      - uploads:/app/uploads
+    ports:
+      - "3000:3000"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+
+volumes:
+  db_data:
+  uploads:

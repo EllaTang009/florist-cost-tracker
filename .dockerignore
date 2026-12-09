@@ -1,0 +1,24 @@
+.git
+node_modules
+.next
+out
+build
+coverage
+
+# never bake secrets into the image
+.env
+.env.*
+!.env.example
+
+# runtime data lives in named volumes
+uploads
+
+# misc
+*.log
+.DS_Store
+README.md
+AGENTS.md
+.gitignore
+.dockerignore
+Dockerfile
+docker-compose.yml
