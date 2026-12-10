@@ -114,3 +114,86 @@ export type PurchaseOrderDTO = {
 export type PurchaseOrderListDTO = Omit<PurchaseOrderDTO, "lines"> & {
   _count: { lines: number };
 };
+
+// ---------- cost reports (JSON shapes of /api/reports/*) ----------
+// All money is in the base currency (USD); spendCny / avgCny carry the
+// ORIGINAL CNY amounts of CNY orders for display next to the USD value.
+
+export type MonthTotals = {
+  total: number;
+  flower: number;
+  supply: number;
+  fees: number;
+  orders: number;
+  ordersAI: number;
+  ordersManual: number;
+};
+
+export type TopFlowerRow = {
+  itemId: number;
+  nameZh: string | null;
+  nameEn: string | null;
+  spend: number;
+  qty: number;
+  avg: number;
+};
+
+export type MonthSummary = {
+  month: MonthTotals & { topFlowers: TopFlowerRow[] };
+  prevMonth: MonthTotals;
+  // % change of total cost vs the previous month; null when the previous
+  // month had no orders
+  changePct: number | null;
+};
+
+export type ByItemRow = {
+  itemId: number;
+  nameZh: string | null;
+  nameEn: string | null;
+  baseUnit: string;
+  category: string;
+  subcategoryId: number | null;
+  subcategoryNameZh: string | null;
+  subcategoryNameEn: string | null;
+  qty: number;
+  spend: number;
+  spendCny: number;
+  purchases: number;
+  avg: number;
+};
+
+export type ByCategoryReport = {
+  flower: number;
+  supply: number;
+  fees: number;
+  total: number;
+  subcategories: { id: number | null; nameZh: string | null; nameEn: string | null; spend: number }[];
+};
+
+export type BySupplierRow = {
+  supplierId: number;
+  name: string | null;
+  nameEn: string | null;
+  spend: number;
+  spendCny: number;
+  orders: number;
+  savings: number;
+  share: number;
+};
+
+export type TrendRow = { month: string; flower: number; supply: number; fees: number; total: number };
+
+export type ItemHistoryReport = {
+  item: { id: number; nameZh: string | null; nameEn: string | null; baseUnit: string };
+  months: { month: string; qty: number; spend: number; avg: number; avgCny: number | null }[];
+  suppliers: {
+    supplierId: number;
+    name: string | null;
+    nameEn: string | null;
+    orders: number;
+    qty: number;
+    spend: number;
+    avg: number;
+    avgCny: number | null;
+  }[];
+};
