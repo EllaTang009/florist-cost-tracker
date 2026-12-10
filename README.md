@@ -58,6 +58,28 @@ npm run dev                    # http://localhost:3000
 
 `DATABASE_URL` in `.env` points at `localhost:5432` for this workflow.
 
+## Running the tests
+
+Unit tests cover the purchase math (unit conversion, rounding, currency
+conversion) that both the live preview and the server use:
+
+```powershell
+npm test
+```
+
+## Manual purchase orders (Phase 2)
+
+- Record orders from any supplier in USD or CNY; CNY orders are converted to
+  the base currency with a per-order exchange rate (prefilled with the last
+  rate you used for that currency).
+- Flowers can be bought by bunch/box; enter how many stems one bunch contains
+  once — the app remembers the factor per supplier + item + unit and pre-fills
+  it on the next order.
+- Per line you can enter either a per-unit price or the line total; cost per
+  stem/sheet/etc. is always computed.
+- All amounts are recalculated server-side on save (decimal-exact); the form
+  preview is the same math.
+
 ## AI receipt extraction (Phase 4)
 
 Configured entirely via environment variables (see `.env.example`):

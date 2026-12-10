@@ -7,20 +7,21 @@
 //
 // Safety properties:
 // - A pre-flight pass validates the entire demo catalog (every order line
-//   must resolve a conversion factor, etc.) BEFORE anything is written.
+//   must resolve a conversion factor, every CNY order a rate, etc.) BEFORE
+//   anything is written.
 // - All writes happen in one transaction — a failure rolls back everything,
 //   so re-running after a fix always works.
 // - Catalog rows are matched on natural keys and updated in place; demo
 //   orders are only inserted while the orders table is empty.
+// - All amounts are computed by the SAME pure math module the app API uses
+//   (src/lib/purchase-math.ts, imported via node type stripping).
 // The pure logic (resolveFactor / buildLine / validateCatalog) is exported
 // so it can be dry-run tested without a database.
 import { pathToFileURL } from "url";
 import { PrismaClient } from "@prisma/client";
+import { computeLine, computeOrderTotals } from "../src/lib/purchase-math.ts";
 
-// ---------- rounding helpers (keep computed columns consistent) ----------
-const r2 = (n) => Math.round(n * 100) / 100;
-const r3 = (n) => Math.round(n * 1000) / 1000;
-const r4 = (n) => Math.round(n * 10000) / 10000;
+const BASE_CURRENCY = "USD";
 
 // date-only values stored as UTC noon so monthly grouping is stable
 const d = (y, m, day) => new Date(Date.UTC(y, m - 1, day, 12));
@@ -39,11 +40,14 @@ const SUBCATEGORIES = [
 ];
 
 export const SUPPLIERS = [
-  { key: "lingnan", name: "岭南花卉市场", nameEn: "Lingnan Flower Market", type: "FLOWER_MARKET", phone: "020-8888-1111", notes: "Roses cheapest here; bunches of 20 stems." },
-  { key: "baiyun", name: "白云花卉批发市场", nameEn: "Baiyun Flower Wholesale Market", type: "FLOWER_MARKET", phone: "020-8888-2222", notes: "Sources from Kunming farms; bunches of 10 stems." },
-  { key: "fangcun", name: "芳村花卉世界", nameEn: "Fangcun Flower World", type: "FLOWER_MARKET", phone: "020-8888-3333", notes: null },
-  { key: "huacai", name: "华彩包装材料店", nameEn: "Huacai Packaging Supplies", type: "SUPPLY_VENDOR", phone: "020-6666-1111", notes: null },
-  { key: "lvyi", name: "绿艺花艺资材行", nameEn: "Lvyi Florist Supplies", type: "SUPPLY_VENDOR", phone: "020-6666-2222", notes: null },
+  // ---- local (USD) ----
+  { key: "laMarket", name: "洛杉矶花市", nameEn: "Los Angeles Flower Market", type: "FLOWER_MARKET", platform: null, defaultCurrency: "USD", phone: "213-488-1122", notes: "Downtown LA flower market; premium roses, bunches of 20 stems." },
+  { key: "ctcMarket", name: "加州花卉交易中心", nameEn: "California Flower Trade Center", type: "FLOWER_MARKET", platform: null, defaultCurrency: "USD", phone: "626-330-2233", notes: "Imports from Ecuador/Colombia; smaller bunches of 10 stems." },
+  { key: "bayWholesale", name: "湾区花卉批发", nameEn: "Bay Area Flower Wholesale", type: "FLOWER_MARKET", platform: null, defaultCurrency: "USD", phone: "510-555-3344", notes: null },
+  { key: "sfSupply", name: "旧金山花艺资材公司", nameEn: "SF Floral Supply Co.", type: "SUPPLY_VENDOR", platform: null, defaultCurrency: "USD", phone: "415-555-4455", notes: null },
+  // ---- online (CNY, Taobao) ----
+  { key: "tbHuayu", name: "淘宝·花语包装旗舰店", nameEn: "Huayu Packaging Flagship Store", type: "ONLINE_STORE", platform: "Taobao", defaultCurrency: "CNY", phone: null, notes: "Wrapping paper and cellophane; ships by sea to LA." },
+  { key: "tbSilu", name: "淘宝·丝路花艺资材", nameEn: "Silu Floral Supplies", type: "ONLINE_STORE", platform: "Taobao", defaultCurrency: "CNY", phone: null, notes: "Ribbon, foam, wire, cards; sea freight." },
 ];
 
 export const ITEMS = [
@@ -67,107 +71,115 @@ export const ITEMS = [
   { key: "floralWire", nameZh: "花艺铁丝", nameEn: "Floral Wire", category: "SUPPLY", subcategory: "tools", baseUnit: "PIECE", defaultUnit: "PACK", defaultFactor: 50, aliases: ["铁丝", "wire"] },
 ];
 
-// Remembered factors differ by market — same item, different bunch size.
+// Remembered factors differ by supplier — same item, different bunch size.
 export const FACTORS = [
-  ["redRose", "lingnan", "BUNCH", 20], ["redRose", "baiyun", "BUNCH", 10], ["redRose", "fangcun", "BUNCH", 20],
-  ["pinkRose", "lingnan", "BUNCH", 20], ["pinkRose", "baiyun", "BUNCH", 10],
-  ["whiteRose", "lingnan", "BUNCH", 20], ["whiteRose", "baiyun", "BUNCH", 10],
-  ["lisianthus", "lingnan", "BUNCH", 10], ["lisianthus", "fangcun", "BUNCH", 10],
-  ["carnation", "baiyun", "BUNCH", 20], ["carnation", "fangcun", "BUNCH", 20],
-  ["gyp", "lingnan", "BUNCH", 10], ["gyp", "baiyun", "BUNCH", 10],
-  ["eucalyptus", "fangcun", "BUNCH", 10],
-  ["sunflower", "lingnan", "BUNCH", 8], ["sunflower", "baiyun", "BUNCH", 8],
-  ["duplexPaper", "huacai", "PACK", 100],
-  ["koreanPaper", "huacai", "PACK", 50],
-  ["satinRibbon", "lvyi", "ROLL", 25],
-  ["floralWire", "lvyi", "PACK", 50],
+  ["redRose", "laMarket", "BUNCH", 20], ["redRose", "ctcMarket", "BUNCH", 10], ["redRose", "bayWholesale", "BUNCH", 20],
+  ["pinkRose", "laMarket", "BUNCH", 20], ["pinkRose", "ctcMarket", "BUNCH", 10],
+  ["whiteRose", "laMarket", "BUNCH", 20], ["whiteRose", "ctcMarket", "BUNCH", 10],
+  ["lisianthus", "laMarket", "BUNCH", 10], ["lisianthus", "bayWholesale", "BUNCH", 10],
+  ["carnation", "ctcMarket", "BUNCH", 20], ["carnation", "bayWholesale", "BUNCH", 20],
+  ["gyp", "laMarket", "BUNCH", 10], ["gyp", "ctcMarket", "BUNCH", 10],
+  ["eucalyptus", "bayWholesale", "BUNCH", 10],
+  ["sunflower", "laMarket", "BUNCH", 8], ["sunflower", "ctcMarket", "BUNCH", 8],
+  ["duplexPaper", "tbHuayu", "PACK", 100],
+  ["koreanPaper", "tbHuayu", "PACK", 50],
+  ["satinRibbon", "tbSilu", "ROLL", 25],
+  ["floralWire", "tbSilu", "PACK", 50],
 ];
 
 // Demo purchase orders — three months (Oct/Nov/Dec 2026), December prices
 // trending up for a visible pattern in later report charts.
+// Local suppliers bill in USD; the two Taobao stores bill in CNY at the
+// order-date exchange rate (1 CNY = rate USD).
 // line fields: item, qty, unit, and EITHER price (per unit) OR total.
 // raw/rawUnit mimic receipt wording (kept for audit).
 export const ORDERS = [
-  { supplier: "lingnan", date: d(2026, 10, 5), deliveryFee: 15, lines: [
-    { item: "redRose", qty: 30, unit: "BUNCH", price: 52, raw: "卡罗拉玫瑰", rawUnit: "扎" },
-    { item: "pinkRose", qty: 10, unit: "BUNCH", price: 55 },
-    { item: "lisianthus", qty: 8, unit: "BUNCH", price: 40 },
-    { item: "eucalyptus", qty: 5, unit: "BUNCH", price: 20 },
+  { supplier: "laMarket", date: d(2026, 10, 5), currency: "USD", deliveryFee: 10, lines: [
+    { item: "redRose", qty: 30, unit: "BUNCH", price: 32, raw: "Red Rose bundle", rawUnit: "bunch" },
+    { item: "pinkRose", qty: 10, unit: "BUNCH", price: 34 },
+    { item: "lisianthus", qty: 8, unit: "BUNCH", price: 24 },
+    { item: "eucalyptus", qty: 5, unit: "BUNCH", price: 15 },
   ] },
-  { supplier: "baiyun", date: d(2026, 10, 12), lines: [
-    { item: "redRose", qty: 20, unit: "BUNCH", price: 28, raw: "玫瑰", rawUnit: "扎" },
-    { item: "carnation", qty: 15, unit: "BUNCH", price: 32 },
-    { item: "gyp", qty: 10, unit: "BUNCH", price: 19 },
-    { item: "sunflower", qty: 5, unit: "BUNCH", price: 42 },
+  { supplier: "ctcMarket", date: d(2026, 10, 12), currency: "USD", lines: [
+    { item: "redRose", qty: 20, unit: "BUNCH", price: 18, raw: "Rosas rojas", rawUnit: "bundle" },
+    { item: "carnation", qty: 15, unit: "BUNCH", price: 18 },
+    { item: "gyp", qty: 10, unit: "BUNCH", price: 12 },
+    { item: "sunflower", qty: 5, unit: "BUNCH", price: 30 },
   ] },
-  { supplier: "fangcun", date: d(2026, 10, 19), deliveryFee: 20, lines: [
-    { item: "lisianthus", qty: 12, unit: "BUNCH", price: 39 },
-    { item: "carnation", qty: 10, unit: "BUNCH", price: 31 },
-    { item: "eucalyptus", qty: 8, unit: "BUNCH", price: 21 },
+  { supplier: "bayWholesale", date: d(2026, 10, 19), currency: "USD", deliveryFee: 15, lines: [
+    { item: "lisianthus", qty: 12, unit: "BUNCH", price: 23 },
+    { item: "carnation", qty: 10, unit: "BUNCH", price: 17 },
+    { item: "eucalyptus", qty: 8, unit: "BUNCH", price: 14 },
   ] },
-  { supplier: "huacai", date: d(2026, 10, 26), lines: [
-    { item: "duplexPaper", qty: 6, unit: "PACK", price: 35 },
-    { item: "koreanPaper", qty: 4, unit: "PACK", total: 168 },
-    { item: "cellophane", qty: 200, unit: "SHEET", price: 0.6 },
+  { supplier: "sfSupply", date: d(2026, 10, 26), currency: "USD", lines: [
+    { item: "duplexPaper", qty: 6, unit: "PACK", price: 18 },
+    { item: "koreanPaper", qty: 4, unit: "PACK", total: 88 },
+    { item: "cellophane", qty: 200, unit: "SHEET", price: 0.35 },
   ] },
-  { supplier: "lvyi", date: d(2026, 10, 26), lines: [
-    { item: "satinRibbon", qty: 10, unit: "ROLL", price: 28 },
-    { item: "floralFoam", qty: 40, unit: "BLOCK", price: 6.5 },
-    { item: "greetingCard", qty: 100, unit: "PIECE", price: 0.8 },
-    { item: "floralWire", qty: 2, unit: "PACK", price: 12 },
+  { supplier: "tbHuayu", date: d(2026, 10, 28), currency: "CNY", rate: 0.1405, deliveryFee: 12, lines: [
+    { item: "duplexPaper", qty: 6, unit: "PACK", price: 32 },
+    { item: "koreanPaper", qty: 4, unit: "PACK", total: 100 },
+    { item: "cellophane", qty: 200, unit: "SHEET", price: 0.32 },
   ] },
-  { supplier: "lingnan", date: d(2026, 11, 4), deliveryFee: 15, lines: [
-    { item: "redRose", qty: 35, unit: "BUNCH", price: 46 },
-    { item: "whiteRose", qty: 10, unit: "BUNCH", price: 45 },
-    { item: "lisianthus", qty: 10, unit: "BUNCH", price: 38 },
+  { supplier: "tbSilu", date: d(2026, 10, 28), currency: "CNY", rate: 0.1405, lines: [
+    { item: "satinRibbon", qty: 10, unit: "ROLL", price: 15 },
+    { item: "floralFoam", qty: 40, unit: "BLOCK", price: 4.2 },
+    { item: "greetingCard", qty: 100, unit: "PIECE", price: 0.5 },
+    { item: "floralWire", qty: 2, unit: "PACK", price: 7.5 },
   ] },
-  { supplier: "baiyun", date: d(2026, 11, 11), lines: [
-    { item: "redRose", qty: 25, unit: "BUNCH", price: 25 },
-    { item: "pinkRose", qty: 15, unit: "BUNCH", price: 26 },
-    { item: "carnation", qty: 20, unit: "BUNCH", price: 29 },
-    { item: "sunflower", qty: 8, unit: "BUNCH", price: 39 },
+  { supplier: "laMarket", date: d(2026, 11, 4), currency: "USD", deliveryFee: 10, lines: [
+    { item: "redRose", qty: 35, unit: "BUNCH", price: 28 },
+    { item: "whiteRose", qty: 10, unit: "BUNCH", price: 30 },
+    { item: "lisianthus", qty: 10, unit: "BUNCH", price: 22 },
   ] },
-  { supplier: "fangcun", date: d(2026, 11, 18), otherFee: 10, feesNote: "装卸费", lines: [
-    { item: "lisianthus", qty: 15, unit: "BUNCH", price: 36 },
-    { item: "carnation", qty: 12, unit: "BUNCH", price: 30 },
-    { item: "eucalyptus", qty: 10, unit: "BUNCH", price: 20 },
+  { supplier: "ctcMarket", date: d(2026, 11, 11), currency: "USD", lines: [
+    { item: "redRose", qty: 25, unit: "BUNCH", price: 16 },
+    { item: "pinkRose", qty: 15, unit: "BUNCH", price: 17 },
+    { item: "carnation", qty: 20, unit: "BUNCH", price: 16.5 },
+    { item: "sunflower", qty: 8, unit: "BUNCH", price: 28 },
   ] },
-  { supplier: "huacai", date: d(2026, 11, 20), lines: [
-    { item: "duplexPaper", qty: 8, unit: "PACK", price: 34 },
-    { item: "koreanPaper", qty: 5, unit: "PACK", total: 205 },
-    { item: "cellophane", qty: 300, unit: "SHEET", price: 0.55 },
+  { supplier: "bayWholesale", date: d(2026, 11, 18), currency: "USD", otherFee: 5, feesNote: "pallet fee", lines: [
+    { item: "lisianthus", qty: 15, unit: "BUNCH", price: 21 },
+    { item: "carnation", qty: 12, unit: "BUNCH", price: 16 },
+    { item: "eucalyptus", qty: 10, unit: "BUNCH", price: 13 },
   ] },
-  { supplier: "lvyi", date: d(2026, 11, 24), lines: [
-    { item: "satinRibbon", qty: 15, unit: "ROLL", price: 26 },
-    { item: "floralFoam", qty: 60, unit: "BLOCK", price: 6.2 },
-    { item: "greetingCard", qty: 150, unit: "PIECE", price: 0.75 },
-    { item: "floralWire", qty: 3, unit: "PACK", price: 11.5 },
+  { supplier: "sfSupply", date: d(2026, 11, 20), currency: "USD", lines: [
+    { item: "duplexPaper", qty: 8, unit: "PACK", price: 17.5 },
+    { item: "koreanPaper", qty: 5, unit: "PACK", total: 110 },
+    { item: "cellophane", qty: 300, unit: "SHEET", price: 0.32 },
   ] },
-  { supplier: "lingnan", date: d(2026, 12, 2), deliveryFee: 20, lines: [
-    { item: "redRose", qty: 50, unit: "BUNCH", price: 58, raw: "卡罗拉", rawUnit: "扎" },
-    { item: "pinkRose", qty: 20, unit: "BUNCH", price: 62 },
-    { item: "lisianthus", qty: 15, unit: "BUNCH", price: 45 },
+  { supplier: "tbSilu", date: d(2026, 11, 24), currency: "CNY", rate: 0.1398, lines: [
+    { item: "satinRibbon", qty: 15, unit: "ROLL", price: 14.5 },
+    { item: "floralFoam", qty: 60, unit: "BLOCK", price: 4.0 },
+    { item: "greetingCard", qty: 150, unit: "PIECE", price: 0.48 },
+    { item: "floralWire", qty: 3, unit: "PACK", price: 7.2 },
   ] },
-  { supplier: "baiyun", date: d(2026, 12, 5), lines: [
-    { item: "redRose", qty: 40, unit: "BUNCH", price: 32 },
-    { item: "carnation", qty: 25, unit: "BUNCH", price: 33 },
-    { item: "gyp", qty: 20, unit: "BUNCH", price: 20 },
-    { item: "sunflower", qty: 10, unit: "BUNCH", price: 45 },
+  { supplier: "laMarket", date: d(2026, 12, 2), currency: "USD", deliveryFee: 15, lines: [
+    { item: "redRose", qty: 50, unit: "BUNCH", price: 40, raw: "Red Rose bundle", rawUnit: "bunch" },
+    { item: "pinkRose", qty: 20, unit: "BUNCH", price: 42 },
+    { item: "lisianthus", qty: 15, unit: "BUNCH", price: 26 },
   ] },
-  { supplier: "fangcun", date: d(2026, 12, 7), deliveryFee: 20, otherFee: 10, feesNote: "装卸费", lines: [
-    { item: "lisianthus", qty: 20, unit: "BUNCH", price: 44 },
-    { item: "eucalyptus", qty: 12, unit: "BUNCH", price: 23 },
-    { item: "carnation", qty: 15, unit: "BUNCH", price: 32 },
+  { supplier: "ctcMarket", date: d(2026, 12, 5), currency: "USD", lines: [
+    { item: "redRose", qty: 40, unit: "BUNCH", price: 20 },
+    { item: "carnation", qty: 25, unit: "BUNCH", price: 18 },
+    { item: "gyp", qty: 20, unit: "BUNCH", price: 13 },
+    { item: "sunflower", qty: 10, unit: "BUNCH", price: 32 },
   ] },
-  { supplier: "huacai", date: d(2026, 12, 7), lines: [
-    { item: "duplexPaper", qty: 10, unit: "PACK", price: 36 },
-    { item: "koreanPaper", qty: 6, unit: "PACK", total: 258 },
+  { supplier: "bayWholesale", date: d(2026, 12, 7), currency: "USD", deliveryFee: 15, otherFee: 5, feesNote: "pallet fee", lines: [
+    { item: "lisianthus", qty: 20, unit: "BUNCH", price: 24 },
+    { item: "eucalyptus", qty: 12, unit: "BUNCH", price: 15 },
+    { item: "carnation", qty: 15, unit: "BUNCH", price: 17.5 },
   ] },
-  { supplier: "lvyi", date: d(2026, 12, 8), lines: [
-    { item: "satinRibbon", qty: 20, unit: "ROLL", price: 27 },
-    { item: "floralFoam", qty: 80, unit: "BLOCK", price: 6.8 },
-    { item: "greetingCard", qty: 200, unit: "PIECE", price: 0.8 },
-    { item: "floralWire", qty: 4, unit: "PACK", price: 12 },
+  { supplier: "tbHuayu", date: d(2026, 12, 8), currency: "CNY", rate: 0.1408, deliveryFee: 12, lines: [
+    { item: "duplexPaper", qty: 10, unit: "PACK", price: 33 },
+    { item: "koreanPaper", qty: 6, unit: "PACK", total: 150 },
+    { item: "cellophane", qty: 400, unit: "SHEET", price: 0.3 },
+  ] },
+  { supplier: "tbSilu", date: d(2026, 12, 9), currency: "CNY", rate: 0.1408, lines: [
+    { item: "satinRibbon", qty: 20, unit: "ROLL", price: 15.5 },
+    { item: "floralFoam", qty: 80, unit: "BLOCK", price: 4.5 },
+    { item: "greetingCard", qty: 200, unit: "PIECE", price: 0.5 },
+    { item: "floralWire", qty: 4, unit: "PACK", price: 7.5 },
   ] },
 ];
 
@@ -190,68 +202,90 @@ export function resolveFactor(line, supplierKey) {
   return cat.defaultFactor ?? null;
 }
 
-export function buildLine(line, supplierKey, itemId) {
-  const factor = resolveFactor(line, supplierKey);
-  if (!factor || factor <= 0) {
-    throw new Error(`Seed line has no conversion factor: ${line.item} ${line.unit}`);
+// Computes one line via the SAME pure math the app API uses. Returns both
+// the Prisma-ready strings and the Decimal lineTotal for order totals.
+export function buildLine(line, supplierKey, itemId, rate) {
+  const cat = ITEM_BY_KEY.get(line.item);
+  if (!cat) throw new Error(`Unknown seed item: ${line.item}`);
+  const result = computeLine(
+    {
+      quantity: line.qty,
+      purchaseUnit: line.unit,
+      // resolve from the seed's own factor memory / item default — the same
+      // prefill logic the purchase form uses before the user confirms
+      conversionFactor: line.factor ?? resolveFactor(line, supplierKey),
+      unitPrice: line.price ?? null,
+      lineTotal: line.total ?? null,
+    },
+    { baseUnit: cat.baseUnit, exchangeRateToBase: rate }
+  );
+  if (!result.ok) {
+    throw new Error(`Seed line invalid (${result.code}): ${line.item} ${line.unit}`);
   }
-  const baseQuantity = r3(line.qty * factor);
-  const lineTotal = line.price != null ? r2(line.qty * line.price) : r2(line.total);
-  const unitPrice = line.price != null ? r4(line.price) : r4(lineTotal / line.qty);
+  const c = result.line;
   return {
-    itemId,
-    rawItemName: line.raw ?? null,
-    rawUnit: line.rawUnit ?? null,
-    quantity: line.qty,
-    purchaseUnit: line.unit,
-    conversionFactor: factor,
-    baseQuantity,
-    unitPrice,
-    lineTotal,
-    costPerBaseUnit: r4(lineTotal / baseQuantity),
+    lineTotal: c.lineTotal,
+    data: {
+      itemId,
+      rawItemName: line.raw ?? null,
+      rawUnit: line.rawUnit ?? null,
+      quantity: c.quantity.toFixed(3),
+      purchaseUnit: c.purchaseUnit,
+      conversionFactor: c.conversionFactor.toFixed(4),
+      baseQuantity: c.baseQuantity.toFixed(3),
+      unitPrice: c.unitPrice.toFixed(4),
+      lineTotal: c.lineTotal.toFixed(2),
+      costPerBaseUnit: c.costPerBaseUnit.toFixed(4),
+      lineTotalBase: c.lineTotalBase.toFixed(2),
+      costPerBaseUnitBase: c.costPerBaseUnitBase.toFixed(4),
+    },
   };
 }
 
-// Pre-flight: check the ENTIRE demo catalog and list every problem at once,
-// before any database write. Returns a list of problems (empty = valid).
+// Validation of the whole catalog — collects every problem at once.
 export function validateCatalog(orders = ORDERS) {
   const problems = [];
   orders.forEach((o, oi) => {
+    const where = `order #${oi + 1} (${o.date.toISOString().slice(0, 10)}, ${o.supplier})`;
     if (!SUPPLIER_BY_KEY.has(o.supplier)) {
-      problems.push(`order #${oi + 1}: unknown supplier "${o.supplier}"`);
+      problems.push(`${where}: unknown supplier "${o.supplier}"`);
+    }
+    if (!["USD", "CNY"].includes(o.currency)) {
+      problems.push(`${where}: unknown currency "${o.currency}"`);
+    }
+    if (o.currency !== BASE_CURRENCY && !(o.rate > 0)) {
+      problems.push(`${where}: non-base-currency order needs a positive exchange rate`);
     }
     o.lines.forEach((l, li) => {
-      const where = `order #${oi + 1} (${o.date.toISOString().slice(0, 10)}, ${o.supplier}) line #${li + 1}`;
+      const at = `${where} line #${li + 1}`;
       if (!ITEM_BY_KEY.has(l.item)) {
-        problems.push(`${where}: unknown item "${l.item}"`);
+        problems.push(`${at}: unknown item "${l.item}"`);
         return;
       }
       const cat = ITEM_BY_KEY.get(l.item);
       if (!UNIT_VALUES.includes(l.unit)) {
-        problems.push(`${where}: invalid unit "${l.unit}"`);
+        problems.push(`${at}: invalid unit "${l.unit}"`);
       } else if (
         cat.category === "FLOWER" &&
         !["STEM", "BUNCH", "BOX", "PACK"].includes(l.unit)
       ) {
         problems.push(
-          `${where}: ${l.item} is a FLOWER — "${l.unit}" is not a valid flower purchase unit`
+          `${at}: ${l.item} is a FLOWER — "${l.unit}" is not a valid flower purchase unit`
         );
       }
       const factor = resolveFactor(l, o.supplier);
       if (factor == null || factor <= 0) {
         problems.push(
-          `${where}: ${l.item} ${l.qty} ${l.unit} has no conversion factor (no explicit factor, no remembered factor, no item default)`
+          `${at}: ${l.item} ${l.qty} ${l.unit} has no conversion factor (no explicit factor, no remembered factor, no item default)`
         );
       }
       if ((l.price == null) === (l.total == null)) {
-        problems.push(`${where}: ${l.item} must have exactly one of price / total`);
+        problems.push(`${at}: ${l.item} must have exactly one of price / total`);
       }
     });
   });
   return problems;
 }
-
-// ---------- main ----------
 
 export async function main(prisma = new PrismaClient()) {
   // 1. pre-flight — nothing is written unless the whole catalog is valid
@@ -296,6 +330,8 @@ export async function main(prisma = new PrismaClient()) {
         name: s.name,
         nameEn: s.nameEn,
         type: s.type,
+        platform: s.platform,
+        defaultCurrency: s.defaultCurrency,
         phone: s.phone,
         notes: s.notes,
       };
@@ -367,18 +403,32 @@ export async function main(prisma = new PrismaClient()) {
     const orderCount = await tx.purchaseOrder.count();
     if (orderCount === 0) {
       for (const o of ORDERS) {
-        const lines = o.lines.map((l) => buildLine(l, o.supplier, items[l.item].id));
-        const subtotal = r2(lines.reduce((sum, x) => sum + x.lineTotal, 0));
+        const rate = o.currency === BASE_CURRENCY ? 1 : o.rate;
+        const built = o.lines.map((l) =>
+          buildLine(l, o.supplier, items[l.item].id, rate)
+        );
+        const totals = computeOrderTotals({
+          lines: built.map((b) => ({ lineTotal: b.lineTotal })),
+          deliveryFee: o.deliveryFee ?? 0,
+          otherFee: o.otherFee ?? 0,
+          exchangeRateToBase: rate,
+        });
         await tx.purchaseOrder.create({
           data: {
             supplierId: suppliers[o.supplier].id,
             orderDate: o.date,
             source: "MANUAL",
-            deliveryFee: o.deliveryFee ?? 0,
-            otherFee: o.otherFee ?? 0,
+            currency: o.currency,
+            exchangeRateToBase: rate.toFixed(6),
+            deliveryFee: totals.deliveryFee.toFixed(2),
+            otherFee: totals.otherFee.toFixed(2),
             feesNote: o.feesNote ?? null,
-            subtotal,
-            lines: { create: lines },
+            subtotal: totals.subtotal.toFixed(2),
+            subtotalBase: totals.subtotalBase.toFixed(2),
+            deliveryFeeBase: totals.deliveryFeeBase.toFixed(2),
+            otherFeeBase: totals.otherFeeBase.toFixed(2),
+            totalBase: totals.totalBase.toFixed(2),
+            lines: { create: built.map((b) => b.data) },
           },
         });
         counts.createdOrders++;
@@ -392,7 +442,7 @@ export async function main(prisma = new PrismaClient()) {
 
   console.log("Seed complete:");
   console.log(`  subcategories: ${SUBCATEGORIES.length}`);
-  console.log(`  suppliers: ${SUPPLIERS.length}`);
+  console.log(`  suppliers: ${SUPPLIERS.length} (3 local USD wholesalers, 1 local USD vendor, 2 Taobao CNY stores)`);
   console.log(`  items: ${ITEMS.length} (added ${result.newAliases} new aliases)`);
   console.log(`  conversion factors: ${FACTORS.length}`);
   if (result.ordersSkipped) {
@@ -400,7 +450,9 @@ export async function main(prisma = new PrismaClient()) {
       "  purchase orders: skipped (orders already exist — demo data not duplicated)"
     );
   } else {
-    console.log(`  purchase orders: created ${result.createdOrders} demo orders (~3 months)`);
+    console.log(
+      `  purchase orders: created ${result.createdOrders} demo orders (~3 months, USD + CNY)`
+    );
   }
 }
 

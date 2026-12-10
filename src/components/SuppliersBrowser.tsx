@@ -107,6 +107,7 @@ export default function SuppliersBrowser() {
               <th className="px-4 py-3">{t("name")}</th>
               <th className="px-4 py-3">{t("nameEn")}</th>
               <th className="px-4 py-3">{t("type")}</th>
+              <th className="px-4 py-3">{t("defaultCurrency")}</th>
               <th className="px-4 py-3">{t("phone")}</th>
               <th className="px-4 py-3">{t("status")}</th>
               <th className="px-4 py-3">{tc("actions")}</th>
@@ -115,14 +116,14 @@ export default function SuppliersBrowser() {
           <tbody>
             {!loading && suppliers.length === 0 && (
               <tr>
-                <td colSpan={6} className="px-4 py-8 text-center text-zinc-500">
+                <td colSpan={7} className="px-4 py-8 text-center text-zinc-500">
                   {t("empty")}
                 </td>
               </tr>
             )}
             {loading && (
               <tr>
-                <td colSpan={6} className="px-4 py-8 text-center text-zinc-500">
+                <td colSpan={7} className="px-4 py-8 text-center text-zinc-500">
                   {tc("loading")}
                 </td>
               </tr>
@@ -139,6 +140,7 @@ export default function SuppliersBrowser() {
                 <td className="px-4 py-3 font-medium">{s.name}</td>
                 <td className="px-4 py-3">{s.nameEn ?? "—"}</td>
                 <td className="px-4 py-3">{t(`type_${s.type}`)}</td>
+                <td className="px-4 py-3">{s.defaultCurrency ?? "—"}</td>
                 <td className="px-4 py-3">{s.phone ?? "—"}</td>
                 <td className="px-4 py-3">
                   {s.isActive ? tc("active") : tc("inactive")}
@@ -185,6 +187,8 @@ function SupplierForm({
     name: supplier?.name ?? "",
     nameEn: supplier?.nameEn ?? "",
     type: supplier?.type ?? "FLOWER_MARKET",
+    platform: supplier?.platform ?? "",
+    defaultCurrency: supplier?.defaultCurrency ?? "USD",
     phone: supplier?.phone ?? "",
     notes: supplier?.notes ?? "",
   });
@@ -200,6 +204,8 @@ function SupplierForm({
         name: form.name,
         nameEn: form.nameEn || null,
         type: form.type,
+        platform: form.type === "ONLINE_STORE" ? form.platform || null : null,
+        defaultCurrency: form.defaultCurrency || null,
         phone: form.phone || null,
         notes: form.notes || null,
         ...(supplier ? {} : { isActive: true }),
@@ -253,6 +259,29 @@ function SupplierForm({
           >
             <option value="FLOWER_MARKET">{t("type_FLOWER_MARKET")}</option>
             <option value="SUPPLY_VENDOR">{t("type_SUPPLY_VENDOR")}</option>
+            <option value="ONLINE_STORE">{t("type_ONLINE_STORE")}</option>
+          </select>
+        </div>
+        {form.type === "ONLINE_STORE" && (
+          <div>
+            <label className={label}>{t("platform")}</label>
+            <input
+              className={input}
+              value={form.platform}
+              placeholder={t("platformPlaceholder")}
+              onChange={(e) => setForm({ ...form, platform: e.target.value })}
+            />
+          </div>
+        )}
+        <div>
+          <label className={label}>{t("defaultCurrency")}</label>
+          <select
+            className={input}
+            value={form.defaultCurrency}
+            onChange={(e) => setForm({ ...form, defaultCurrency: e.target.value })}
+          >
+            <option value="USD">{t("currency_USD")}</option>
+            <option value="CNY">{t("currency_CNY")}</option>
           </select>
         </div>
         <div>

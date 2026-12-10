@@ -1,8 +1,12 @@
+export type CurrencyCode = "USD" | "CNY";
+
 export type SupplierDTO = {
   id: number;
   name: string;
   nameEn: string | null;
-  type: "FLOWER_MARKET" | "SUPPLY_VENDOR";
+  type: "FLOWER_MARKET" | "SUPPLY_VENDOR" | "ONLINE_STORE";
+  platform: string | null;
+  defaultCurrency: string | null;
   phone: string | null;
   notes: string | null;
   isActive: boolean;
@@ -39,4 +43,58 @@ export type ItemDTO = {
   isActive: boolean;
   subcategory: SubcategoryLite | null;
   aliases: ItemAliasDTO[];
+};
+
+// Purchase order rows are serialized with Decimal → string (see API routes).
+export type PurchaseLineDTO = {
+  id: number;
+  itemId: number;
+  rawItemName: string | null;
+  rawUnit: string | null;
+  quantity: string;
+  purchaseUnit: string;
+  conversionFactor: string;
+  baseQuantity: string;
+  unitPrice: string;
+  lineTotal: string;
+  costPerBaseUnit: string;
+  lineTotalBase: string;
+  costPerBaseUnitBase: string;
+  item: {
+    id: number;
+    nameZh: string | null;
+    nameEn: string | null;
+    baseUnit: string;
+  };
+};
+
+export type PurchaseOrderDTO = {
+  id: number;
+  supplierId: number;
+  orderDate: string;
+  source: "MANUAL" | "RECEIPT_SCAN" | "IMPORT";
+  currency: string;
+  exchangeRateToBase: string;
+  deliveryFee: string;
+  otherFee: string;
+  feesNote: string | null;
+  subtotal: string;
+  subtotalBase: string;
+  deliveryFeeBase: string;
+  otherFeeBase: string;
+  totalBase: string;
+  note: string | null;
+  supplier: {
+    id: number;
+    name: string;
+    nameEn: string | null;
+    type: "FLOWER_MARKET" | "SUPPLY_VENDOR" | "ONLINE_STORE";
+    platform: string | null;
+    defaultCurrency: string | null;
+  };
+  lines: PurchaseLineDTO[];
+};
+
+export type PurchaseOrderListDTO = Omit<PurchaseOrderDTO, "lines"> & {
+  _count: { lines: number };
 };

@@ -19,11 +19,20 @@ datasource db {
 enum SupplierType {
   FLOWER_MARKET
   SUPPLY_VENDOR
+  ONLINE_STORE
 }
 
 enum ItemCategory {
   FLOWER
   SUPPLY
+}
+
+// Order currencies. The shop's BASE currency is USD and comes from the
+// BASE_CURRENCY env var. Adding a currency later = one small migration
+// (ALTER TYPE ... ADD VALUE) — no structural change.
+enum Currency {
+  USD
+  CNY
 }
 
 // Normalized purchase & base units. Bilingual labels live in the i18n message
@@ -58,15 +67,19 @@ enum ReceiptFileStatus {
 // ---------- catalog ----------
 
 model Supplier {
-  id        Int          @id @default(autoincrement())
-  name      String
-  nameEn    String?
-  type      SupplierType
-  phone     String?
-  notes     String?
-  isActive  Boolean      @default(true)
-  createdAt DateTime     @default(now())
-  updatedAt DateTime     @updatedAt
+  id       Int          @id @default(autoincrement())
+  name     String
+  nameEn   String?
+  type     SupplierType
+  // Platform for online stores, e.g. "Taobao" (optional).
+  platform String?
+  // Pre-fills the currency of a new order from this supplier.
+  defaultCurrency Currency?
+  phone    String?
+  notes    String?
+  isActive Boolean      @default(true)
+  createdAt DateTime    @default(now())
+  updatedAt DateTime    @updatedAt
 
   purchaseOrders    PurchaseOrder[]
   conversionFactors ConversionFactor[]
@@ -155,14 +168,25 @@ model PurchaseOrder {
   // Date-only (UTC midnight): monthly grouping never shifts by time zone.
   orderDate   DateTime       @db.Date
   source      PurchaseSource @default(MANUAL)
-  // Order-level extra costs (delivery, etc.) — reported as a separate
-  // 'Fees' bucket, never mixed into per-item cost per stem.
+  // Order currency + the exchange rate for that date:
+  // 1 unit of `currency` = exchangeRateToBase units of the base currency
+  // (e.g. 1 CNY = 0.14 USD). Fixed at 1 when currency = base currency.
+  currency          Currency @default(USD)
+  exchangeRateToBase Decimal @default(1) @db.Decimal(12, 6)
+  // Order-level extra costs (delivery, etc.) in the ORDER currency —
+  // reported as a separate 'Fees' bucket, never mixed into per-item cost.
   deliveryFee Decimal        @default(0) @db.Decimal(12, 2)
   otherFee    Decimal        @default(0) @db.Decimal(12, 2)
   feesNote    String?
   note        String?
   // Sum of line totals, maintained by the API layer on write.
   subtotal    Decimal        @default(0) @db.Decimal(12, 2)
+  // Base-currency (USD) values, computed at write time — all reports use
+  // these so numbers never depend on the viewer's settings.
+  subtotalBase    Decimal @default(0) @db.Decimal(12, 2)
+  deliveryFeeBase Decimal @default(0) @db.Decimal(12, 2)
+  otherFeeBase    Decimal @default(0) @db.Decimal(12, 2)
+  totalBase       Decimal @default(0) @db.Decimal(12, 2)
   createdAt   DateTime       @default(now())
   updatedAt   DateTime       @updatedAt
 
@@ -176,26 +200,48 @@ model PurchaseOrder {
 // quantity x conversionFactor = baseQuantity (e.g. 3 BUNCH x 20 = 60 STEM).
 // Price input: EITHER unitPrice (per purchase unit) OR lineTotal; the server
 // computes the other. costPerBaseUnit = lineTotal / baseQuantity.
+// Amounts are stored in the ORDER currency AND in the base currency
+// (lineTotalBase / costPerBaseUnitBase) — reports aggregate base values.
 model PurchaseLine {
-  id               Int      @id @default(autoincrement())
-  orderId          Int
-  itemId           Int
+  id                Int      @id @default(autoincrement())
+  orderId           Int
+  itemId            Int
   // Original receipt text, kept for audit.
-  rawItemName      String?
-  rawUnit          String?
-  quantity         Decimal  @db.Decimal(12, 3)
-  purchaseUnit     Unit
-  conversionFactor Decimal? @db.Decimal(10, 4)
-  baseQuantity     Decimal? @db.Decimal(12, 3)
-  unitPrice        Decimal? @db.Decimal(12, 4)
-  lineTotal        Decimal  @default(0) @db.Decimal(12, 2)
-  costPerBaseUnit  Decimal? @db.Decimal(12, 4)
+  rawItemName       String?
+  rawUnit           String?
+  quantity          Decimal  @db.Decimal(12, 3)
+  purchaseUnit      Unit
+  conversionFactor  Decimal? @db.Decimal(10, 4)
+  baseQuantity      Decimal? @db.Decimal(12, 3)
+  unitPrice         Decimal? @db.Decimal(12, 4)
+  lineTotal         Decimal  @default(0) @db.Decimal(12, 2)
+  costPerBaseUnit   Decimal? @db.Decimal(12, 4)
+  lineTotalBase         Decimal @default(0) @db.Decimal(12, 2)
+  costPerBaseUnitBase   Decimal? @db.Decimal(12, 4)
 
   order PurchaseOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
   item  Item          @relation(fields: [itemId], references: [id], onDelete: Restrict)
 
   @@map("purchase_lines")
 }
+
+// FUTURE (designed, not built): sea-freight shipments. A Shipment groups
+// several PurchaseOrder rows bought on Taobao and shipped together; its
+// freight + duties + fees are allocated across the linked lines by value
+// (lineTotalBase share) to compute a landed cost per line on top of the
+// recorded costPerBaseUnitBase. No columns yet — when built:
+//
+// model Shipment {
+//   id            Int      @id @default(autoincrement())
+//   name          String
+//   freightCost   Decimal  @db.Decimal(12, 2)   // in base currency
+//   dutiesCost    Decimal  @db.Decimal(12, 2)
+//   otherCost     Decimal  @db.Decimal(12, 2)
+//   arrivedDate   DateTime? @db.Date
+//   orders        PurchaseOrder[]                // via shipmentId on orders
+//   // landed cost per line = lineTotalBase + (lineTotalBase / shipment
+//   // total value) * (freight + duties + other)
+// }
 
 model ReceiptFile {
   id              Int               @id @default(autoincrement())

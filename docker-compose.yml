@@ -35,6 +35,7 @@ services:
         condition: service_healthy
     environment:
       DATABASE_URL: postgresql://${POSTGRES_USER:-florist}:${POSTGRES_PASSWORD:-florist}@db:5432/${POSTGRES_DB:-florist}?schema=public
+      BASE_CURRENCY: ${BASE_CURRENCY:-USD}
 
   app:
     build:
@@ -51,6 +52,7 @@ services:
       # inside the compose network the database is reachable as `db`
       DATABASE_URL: postgresql://${POSTGRES_USER:-florist}:${POSTGRES_PASSWORD:-florist}@db:5432/${POSTGRES_DB:-florist}?schema=public
       UPLOAD_DIR: /app/uploads
+      BASE_CURRENCY: ${BASE_CURRENCY:-USD}
       AI_PROVIDER: ${AI_PROVIDER:-mock}
       AI_API_KEY: ${AI_API_KEY:-}
       AI_BASE_URL: ${AI_BASE_URL:-}

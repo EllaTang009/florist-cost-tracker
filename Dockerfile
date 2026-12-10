@@ -23,6 +23,9 @@ RUN npm ci
 # through node — no PATH / node_modules/.bin dependency.
 FROM deps AS migrator
 RUN node node_modules/prisma/build/index.js generate
+# The seed imports the shared pure math module (node type stripping) —
+# keep it in sync with the app by copying the very same file.
+COPY src/lib/purchase-math.ts ./src/lib/purchase-math.ts
 CMD ["node", "node_modules/prisma/build/index.js", "migrate", "deploy"]
 
 # ---------- builder: build the Next.js app ----------

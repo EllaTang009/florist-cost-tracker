@@ -14,12 +14,20 @@ export const unitSchema = z.enum([
 
 export const categorySchema = z.enum(["FLOWER", "SUPPLY"]);
 
-export const supplierTypeSchema = z.enum(["FLOWER_MARKET", "SUPPLY_VENDOR"]);
+export const currencySchema = z.enum(["USD", "CNY"]);
+
+export const supplierTypeSchema = z.enum([
+  "FLOWER_MARKET",
+  "SUPPLY_VENDOR",
+  "ONLINE_STORE",
+]);
 
 export const supplierCreateSchema = z.object({
   name: z.string().trim().min(1),
   nameEn: z.string().trim().nullable().optional(),
   type: supplierTypeSchema,
+  platform: z.string().trim().nullable().optional(),
+  defaultCurrency: currencySchema.nullable().optional(),
   phone: z.string().trim().nullable().optional(),
   notes: z.string().trim().nullable().optional(),
 });
@@ -52,4 +60,31 @@ export const itemUpdateSchema = itemCreateSchema.partial().extend({
 
 export const aliasCreateSchema = z.object({
   alias: z.string().trim().min(1),
+});
+
+// ---------- purchase orders ----------
+
+export const purchaseLineInputSchema = z.object({
+  itemId: z.coerce.number().int().positive(),
+  rawItemName: z.string().trim().nullable().optional(),
+  rawUnit: z.string().trim().nullable().optional(),
+  quantity: z.coerce.number().positive(),
+  purchaseUnit: unitSchema,
+  conversionFactor: z.coerce.number().positive().nullable().optional(),
+  unitPrice: z.coerce.number().positive().nullable().optional(),
+  lineTotal: z.coerce.number().positive().nullable().optional(),
+});
+
+export const purchaseOrderInputSchema = z.object({
+  supplierId: z.coerce.number().int().positive(),
+  // date-only string; stored as UTC-noon @db.Date
+  orderDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "YYYY-MM-DD"),
+  source: z.enum(["MANUAL", "IMPORT", "AI"]).default("MANUAL"),
+  currency: currencySchema,
+  exchangeRateToBase: z.coerce.number().positive(),
+  deliveryFee: z.coerce.number().nonnegative().default(0),
+  otherFee: z.coerce.number().nonnegative().default(0),
+  feesNote: z.string().trim().nullable().optional(),
+  note: z.string().trim().nullable().optional(),
+  lines: z.array(purchaseLineInputSchema).min(1),
 });

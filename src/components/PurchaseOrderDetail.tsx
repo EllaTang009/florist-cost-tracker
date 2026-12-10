@@ -1,0 +1,213 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useLocale, useTranslations } from "next-intl";
+import { useEffect, useState } from "react";
+import { apiFetch, ApiClientError } from "@/lib/fetcher";
+import { errorMessage, displayName } from "@/lib/format";
+import { formatMoney, type Currency } from "@/lib/currency";
+import type { PurchaseOrderDTO } from "@/lib/types";
+
+export default function PurchaseOrderDetail({
+  orderId,
+  baseCurrency,
+}: {
+  orderId: number;
+  baseCurrency: string;
+}) {
+  const t = useTranslations("purchases");
+  const tu = useTranslations("units");
+  const tc = useTranslations("common");
+  const te = useTranslations();
+  const locale = useLocale();
+  const router = useRouter();
+
+  const [order, setOrder] = useState<PurchaseOrderDTO | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [confirming, setConfirming] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    apiFetch<{ order: PurchaseOrderDTO }>(`/api/purchase-orders/${orderId}`)
+      .then((data) => setOrder(data.order))
+      .catch((err) => setError(errorMessage(te, (err as ApiClientError).code)))
+      .finally(() => setLoading(false));
+  }, [orderId, te]);
+
+  async function remove() {
+    if (!order) return;
+    setDeleting(true);
+    setError(null);
+    try {
+      await apiFetch(`/api/purchase-orders/${order.id}`, { method: "DELETE" });
+      router.push("/purchases");
+    } catch (err) {
+      setError(errorMessage(te, (err as ApiClientError).code));
+      setDeleting(false);
+      setConfirming(false);
+    }
+  }
+
+  if (loading) return <p className="mt-6 text-sm text-zinc-500">{tc("loading")}</p>;
+  if (error && !order)
+    return (
+      <div className="mt-6">
+        <p className="text-sm text-red-600 dark:text-red-400">{error}</p>
+        <Link href="/purchases" className="mt-3 inline-block text-sm hover:underline">
+          ← {t("backToList")}
+        </Link>
+      </div>
+    );
+  if (!order) return null;
+
+  const currency = order.currency as Currency;
+  const base = baseCurrency as Currency;
+  const isBase = order.currency === baseCurrency;
+
+  return (
+    <div className="mt-6">
+      <Link href="/purchases" className="text-sm text-zinc-500 hover:underline">
+        ← {t("backToList")}
+      </Link>
+
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-xl font-semibold text-zinc-900 dark:text-zinc-50">
+          {order.orderDate} · {displayName(locale, order.supplier)}
+        </h1>
+        <div className="flex gap-2">
+          <Link
+            href={`/purchases/${order.id}/edit`}
+            className="rounded-full border border-zinc-300 px-4 py-2 text-sm hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800"
+          >
+            {tc("edit")}
+          </Link>
+          <button
+            type="button"
+            onClick={() => setConfirming(true)}
+            className="rounded-full border border-red-300 px-4 py-2 text-sm text-red-600 hover:bg-red-50 dark:border-red-900 dark:text-red-400 dark:hover:bg-red-950"
+          >
+            {t("deleteTitle")}
+          </button>
+        </div>
+      </div>
+
+      {error && (
+        <p className="mt-4 rounded-lg border border-red-300 bg-red-50 px-4 py-2 text-sm text-red-700 dark:border-red-900 dark:bg-red-950 dark:text-red-300">
+          {error}
+        </p>
+      )}
+
+      <div className="mt-4 grid gap-4 sm:grid-cols-4">
+        <div className="rounded-xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-950">
+          <p className="text-xs text-zinc-500">{t("source_MANUAL")}</p>
+          <p className="mt-1 text-lg font-semibold">
+            {formatMoney(Number(order.totalBase), base, locale)}
+          </p>
+          <p className="text-xs text-zinc-500">{t("total", { currency: "" })}</p>
+        </div>
+        <div className="rounded-xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-950">
+          <p className="text-xs text-zinc-500">{t("subtotal")}</p>
+          <p className="mt-1 font-medium">{formatMoney(Number(order.subtotal), currency, locale)}</p>
+          {!isBase && (
+            <p className="text-xs text-zinc-500">
+              {t("rate")}: 1 {order.currency} = {Number(order.exchangeRateToBase).toFixed(4)} {baseCurrency}
+            </p>
+          )}
+        </div>
+        <div className="rounded-xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-950">
+          <p className="text-xs text-zinc-500">{t("deliveryFee")}</p>
+          <p className="mt-1 font-medium">{formatMoney(Number(order.deliveryFee), currency, locale)}</p>
+          {order.feesNote && <p className="text-xs text-zinc-500">{order.feesNote}</p>}
+        </div>
+        <div className="rounded-xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-950">
+          <p className="text-xs text-zinc-500">{t("otherFee")}</p>
+          <p className="mt-1 font-medium">{formatMoney(Number(order.otherFee), currency, locale)}</p>
+        </div>
+      </div>
+
+      {order.note && (
+        <p className="mt-4 rounded-lg bg-zinc-50 px-4 py-3 text-sm text-zinc-600 dark:bg-zinc-900 dark:text-zinc-300">
+          {order.note}
+        </p>
+      )}
+
+      <div className="mt-4 overflow-x-auto rounded-xl border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-950">
+        <table className="w-full text-left text-sm">
+          <thead className="border-b border-zinc-200 text-xs uppercase tracking-wide text-zinc-500 dark:border-zinc-800 dark:text-zinc-400">
+            <tr>
+              <th className="px-4 py-3">{t("lineItem")}</th>
+              <th className="px-4 py-3">{t("lineQuantity")}</th>
+              <th className="px-4 py-3">{t("factor")}</th>
+              <th className="px-4 py-3">{t("linePrice")}</th>
+              <th className="px-4 py-3">{t("lineTotal")}</th>
+              <th className="px-4 py-3">{t("lineCostPerStem", { unit: "" })}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {order.lines.map((l) => (
+              <tr key={l.id} className="border-b border-zinc-100 last:border-0 dark:border-zinc-900">
+                <td className="px-4 py-3 font-medium">
+                  {displayName(locale, l.item)}
+                  {l.rawItemName && (
+                    <span className="block text-xs text-zinc-400">
+                      {t("rawRecorded", { raw: `${l.rawItemName} ${l.rawUnit ?? ""}`.trim() })}
+                    </span>
+                  )}
+                </td>
+                <td className="px-4 py-3">
+                  {Number(l.quantity)} {tu(l.purchaseUnit)}
+                  <span className="block text-xs text-zinc-500">
+                    = {Number(l.baseQuantity)} {tu(l.item.baseUnit)}
+                  </span>
+                </td>
+                <td className="px-4 py-3">
+                  {Number(l.conversionFactor) === 1 ? "—" : `${Number(l.conversionFactor)}`}
+                </td>
+                <td className="px-4 py-3">{formatMoney(Number(l.unitPrice), currency, locale)}</td>
+                <td className="px-4 py-3">{formatMoney(Number(l.lineTotal), currency, locale)}</td>
+                <td className="px-4 py-3">
+                  {formatMoney(Number(l.costPerBaseUnit), currency, locale)}
+                  {!isBase && (
+                    <span className="block text-xs text-zinc-500">
+                      {formatMoney(Number(l.costPerBaseUnitBase), base, locale)}
+                    </span>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      {confirming && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="w-full max-w-md rounded-xl bg-white p-6 dark:bg-zinc-950">
+            <h2 className="text-base font-semibold text-zinc-900 dark:text-zinc-50">{t("deleteTitle")}</h2>
+            <p className="mt-2 text-sm text-zinc-600 dark:text-zinc-300">
+              {t("deleteBody", { count: order.lines.length })}
+            </p>
+            <div className="mt-5 flex justify-end gap-3">
+              <button
+                type="button"
+                onClick={() => setConfirming(false)}
+                className="rounded-full border border-zinc-300 px-4 py-2 text-sm hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800"
+              >
+                {tc("cancel")}
+              </button>
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={remove}
+                className="rounded-full bg-red-600 px-4 py-2 text-sm font-medium text-white hover:bg-red-500 disabled:opacity-50"
+              >
+                {t("deleteConfirm")}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
