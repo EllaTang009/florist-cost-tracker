@@ -10,6 +10,7 @@ import type { ItemDTO, SubcategoryDTO } from "@/lib/types";
 export default function ItemsBrowser() {
   const t = useTranslations("items");
   const ti = useTranslations("items");
+  const tunits = useTranslations("units");
   const tc = useTranslations("common");
   const te = useTranslations();
   const locale = useLocale();
@@ -182,7 +183,7 @@ export default function ItemsBrowser() {
               >
                 <td className="px-4 py-3 font-medium">
                   <Link href={`/items/${item.id}/edit`} className="hover:underline">
-                    {displayName(locale, item)}
+                    {item.nameZh || "—"}
                   </Link>
                   {!item.nameZh && (
                     <span className="ml-2 inline-block rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-xs font-normal text-amber-700 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-300">
@@ -195,7 +196,7 @@ export default function ItemsBrowser() {
                 <td className="px-4 py-3">
                   {item.subcategory ? displayName(locale, item.subcategory) : "—"}
                 </td>
-                <td className="px-4 py-3">{tc(`units.${item.baseUnit}` as never)}</td>
+                <td className="px-4 py-3">{tunits(item.baseUnit)}</td>
                 <td className="max-w-56 px-4 py-3">
                   <div className="flex flex-wrap gap-1">
                     {item.aliases.slice(0, 3).map((a) => (
