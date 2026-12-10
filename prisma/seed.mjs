@@ -115,6 +115,7 @@ export const ORDERS = [
     { item: "duplexPaper", qty: 6, unit: "PACK", price: 18 },
     { item: "koreanPaper", qty: 4, unit: "PACK", total: 88 },
     { item: "cellophane", qty: 200, unit: "SHEET", price: 0.35 },
+    { item: "floralTape", qty: 20, unit: "PIECE", price: 1.2 },
   ] },
   { supplier: "tbHuayu", date: d(2026, 10, 28), currency: "CNY", rate: 0.1405, deliveryFee: 12, lines: [
     { item: "duplexPaper", qty: 6, unit: "PACK", price: 32 },
@@ -301,7 +302,18 @@ export async function main(prisma = new PrismaClient()) {
 
   // 2. one transaction — a failure rolls back everything
   const result = await prisma.$transaction(async (tx) => {
-    const counts = { newAliases: 0, createdOrders: 0, ordersSkipped: false };
+    const counts = { newAliases: 0, createdOrders: 0, ordersSkipped: false, createdSales: 0, salesSkipped: false, createdWastages: 0, createdStocktake: 0 };
+
+    // weighted average cost of an item up to (excluding) a date — used to
+    // snapshot COGS for demo sales and the stocktake
+    async function wacAt(tx2, itemId, date) {
+      const rows = await tx2.$queryRaw`
+        SELECT COALESCE(SUM(l."lineTotalBase"), 0) AS spend, COALESCE(SUM(l."baseQuantity"), 0) AS qty
+        FROM "purchase_lines" l
+        JOIN "purchase_orders" o ON o."id" = l."orderId"
+        WHERE l."itemId" = ${itemId} AND o."orderDate" < ${date}`;
+      return { spend: Number(rows[0]?.spend ?? 0), qty: Number(rows[0]?.qty ?? 0) };
+    }
 
     // subcategories (natural key: category + nameZh)
     const subcats = {};
@@ -462,6 +474,151 @@ export async function main(prisma = new PrismaClient()) {
     }
     counts.exchangeRates = 3;
 
+    // ---------- Phase 5: products / sales / wastage / stocktake ----------
+    // Products are matched on nameZh (natural key) and refreshed in place;
+    // sales, wastages and the stocktake are only inserted while their
+    // tables are empty (same idempotency rule as the purchase orders).
+
+    const products = {};
+    for (const p of PRODUCTS) {
+      let row = await tx.product.findFirst({ where: { nameZh: p.nameZh } });
+      const data = {
+        nameZh: p.nameZh,
+        nameEn: p.nameEn,
+        defaultPrice: p.price.toFixed(2),
+        isActive: true,
+      };
+      if (row) {
+        row = await tx.product.update({ where: { id: row.id }, data });
+        await tx.productLine.deleteMany({ where: { productId: row.id } });
+      } else {
+        row = await tx.product.create({ data });
+      }
+      await tx.productLine.createMany({
+        data: p.lines.map(([ik, qty]) => ({
+          productId: row.id,
+          itemId: items[ik].id,
+          quantity: qty.toFixed(3),
+        })),
+      });
+      products[p.key] = row;
+    }
+
+    const saleCount = await tx.sale.count();
+    if (saleCount === 0) {
+      for (const s of SALES) {
+        const product = products[s.product];
+        const unitPrice = s.price ?? Number(product.defaultPrice);
+        const recipe = await tx.productLine.findMany({ where: { productId: product.id } });
+        // snapshot COGS from the weighted average cost at sale time
+        let cogs = 0;
+        const lineData = [];
+        for (const l of recipe) {
+          const w = await wacAt(tx, l.itemId, s.date);
+          const costPerUnit = w.qty > 0 ? w.spend / w.qty : 0;
+          const qty = Number(l.quantity) * s.qty;
+          cogs += qty * costPerUnit;
+          lineData.push({
+            itemId: l.itemId,
+            quantity: qty.toFixed(3),
+            costPerUnit: costPerUnit.toFixed(4),
+            costBase: (qty * costPerUnit).toFixed(2),
+          });
+        }
+        await tx.sale.create({
+          data: {
+            saleDate: s.date,
+            productId: product.id,
+            quantity: s.qty.toFixed(3),
+            unitPrice: unitPrice.toFixed(2),
+            revenue: (s.qty * unitPrice).toFixed(2),
+            cogs: cogs.toFixed(2),
+            note: null,
+            lines: { create: lineData },
+          },
+        });
+        counts.createdSales++;
+      }
+    } else {
+      counts.salesSkipped = true;
+    }
+
+    const wasteCount = await tx.wastage.count();
+    if (wasteCount === 0) {
+      for (const w of WASTAGES) {
+        const wac = await wacAt(tx, items[w.item].id, w.date);
+        const costPerUnit = wac.qty > 0 ? wac.spend / wac.qty : 0;
+        await tx.wastage.create({
+          data: {
+            wasteDate: w.date,
+            itemId: items[w.item].id,
+            quantity: w.qty.toFixed(3),
+            reason: w.reason,
+            costBase: (w.qty * costPerUnit).toFixed(2),
+          },
+        });
+        counts.createdWastages++;
+      }
+    }
+
+    const takeCount = await tx.stocktake.count();
+    if (takeCount === 0) {
+      const allItems = await tx.item.findMany();
+      const book = new Map();
+      for (const it of allItems) {
+        const [pur, sold, wasted] = await Promise.all([
+          tx.purchaseLine.aggregate({
+            _sum: { baseQuantity: true },
+            where: { itemId: it.id, order: { orderDate: { lt: STOCKTAKE.date } } },
+          }),
+          tx.saleLine.aggregate({
+            _sum: { quantity: true },
+            where: { itemId: it.id, sale: { saleDate: { lt: STOCKTAKE.date } } },
+          }),
+          tx.wastage.aggregate({
+            _sum: { quantity: true },
+            where: { itemId: it.id, wasteDate: { lt: STOCKTAKE.date } },
+          }),
+        ]);
+        const b =
+          Number(pur._sum.baseQuantity ?? 0) -
+          Number(sold._sum.quantity ?? 0) -
+          Number(wasted._sum.quantity ?? 0);
+        book.set(it.id, b);
+      }
+      const takeItems = allItems.filter(
+        (it) => ITEMS.some((x) => x.nameZh === it.nameZh && x.category === it.category)
+      );
+      const take = await tx.stocktake.create({
+        data: {
+          takeDate: STOCKTAKE.date,
+          status: "CONFIRMED",
+          note: STOCKTAKE.noteEn,
+          confirmedAt: new Date(STOCKTAKE.date.getTime() + 11 * 3600 * 1000),
+        },
+      });
+      for (const it of takeItems) {
+        const b = book.get(it.id) ?? 0;
+        const diffKey = Object.entries(items).find(([, row]) => row.id === it.id)?.[0];
+        const diff = STOCKTAKE.diffs[diffKey] ?? 0;
+        const counted = b + diff;
+        const wac = await wacAt(tx, it.id, STOCKTAKE.date);
+        const costPerUnit = wac.qty > 0 ? wac.spend / wac.qty : 0;
+        await tx.stocktakeLine.create({
+          data: {
+            stocktakeId: take.id,
+            itemId: it.id,
+            bookQty: b.toFixed(3),
+            countedQty: counted.toFixed(3),
+            diffQty: diff.toFixed(3),
+            costPerUnit: costPerUnit.toFixed(4),
+            costBase: (diff < 0 ? -diff * costPerUnit : 0).toFixed(2),
+          },
+        });
+      }
+      counts.createdStocktake = takeItems.length;
+    }
+
     return counts;
   });
 
@@ -479,7 +636,80 @@ export async function main(prisma = new PrismaClient()) {
       `  purchase orders: created ${result.createdOrders} demo orders (~3 months, USD + CNY)`
     );
   }
+  if (result.salesSkipped) {
+    console.log("  sales/wastage/stocktake: skipped (sales already exist)");
+  } else {
+    console.log(
+      `  sales: created ${result.createdSales} demo sales (Nov–Dec 2026), ${result.createdWastages} wastage entries, 1 confirmed stocktake (${result.createdStocktake} lines)`
+    );
+  }
 }
+
+// ---------- Phase 5 demo data: products, sales, wastage, stocktake ----------
+
+// Recipes reference items by key; quantities are in the item's BASE units
+// (whole stems/sheets/cards, decimal meters of ribbon).
+export const PRODUCTS = [
+  { key: "classicRose", nameZh: "经典红玫瑰花束", nameEn: "Classic Red Rose Bouquet", price: 89, lines: [
+    ["redRose", 11], ["eucalyptus", 3], ["duplexPaper", 2], ["satinRibbon", 1.5], ["greetingCard", 1],
+  ] },
+  { key: "sunshine", nameZh: "向日葵阳光花束", nameEn: "Sunflower Sunshine Bouquet", price: 65, lines: [
+    ["sunflower", 6], ["gyp", 4], ["koreanPaper", 3], ["satinRibbon", 1.5],
+  ] },
+  { key: "blush", nameZh: "粉黛情人花束", nameEn: "Blush Lisianthus Bouquet", price: 75, lines: [
+    ["pinkRose", 9], ["lisianthus", 3], ["eucalyptus", 2], ["duplexPaper", 2], ["floralTape", 1],
+  ] },
+  { key: "elegance", nameZh: "白玫瑰优雅花束", nameEn: "White Elegance Bouquet", price: 95, lines: [
+    ["whiteRose", 12], ["gyp", 5], ["cellophane", 2], ["koreanPaper", 2], ["satinRibbon", 2], ["greetingCard", 1],
+  ] },
+];
+
+// Deterministic demo sales (no randomness — re-runs produce the same data).
+// price: omitted → product default; a couple of overrides show discounts.
+export const SALES = [
+  { product: "classicRose", date: d(2026, 11, 11), qty: 1 },
+  { product: "sunshine", date: d(2026, 11, 12), qty: 2 },
+  { product: "blush", date: d(2026, 11, 14), qty: 1 },
+  { product: "classicRose", date: d(2026, 11, 15), qty: 2 },
+  { product: "elegance", date: d(2026, 11, 16), qty: 1 },
+  { product: "sunshine", date: d(2026, 11, 18), qty: 1 },
+  { product: "classicRose", date: d(2026, 11, 19), qty: 1, price: 85 },
+  { product: "blush", date: d(2026, 11, 21), qty: 2 },
+  { product: "elegance", date: d(2026, 11, 22), qty: 1 },
+  { product: "sunshine", date: d(2026, 11, 23), qty: 2 },
+  { product: "classicRose", date: d(2026, 11, 25), qty: 3 },
+  { product: "blush", date: d(2026, 11, 26), qty: 1 },
+  { product: "elegance", date: d(2026, 11, 27), qty: 2 },
+  { product: "sunshine", date: d(2026, 11, 28), qty: 1 },
+  { product: "classicRose", date: d(2026, 11, 29), qty: 2 },
+  { product: "blush", date: d(2026, 12, 1), qty: 1 },
+  { product: "elegance", date: d(2026, 12, 2), qty: 1 },
+  { product: "sunshine", date: d(2026, 12, 3), qty: 2 },
+  { product: "classicRose", date: d(2026, 12, 4), qty: 2, price: 85 },
+  { product: "blush", date: d(2026, 12, 5), qty: 2 },
+  { product: "classicRose", date: d(2026, 12, 6), qty: 1 },
+  { product: "elegance", date: d(2026, 12, 7), qty: 2 },
+  { product: "sunshine", date: d(2026, 12, 8), qty: 1 },
+  { product: "classicRose", date: d(2026, 12, 9), qty: 2 },
+];
+
+export const WASTAGES = [
+  { item: "redRose", date: d(2026, 11, 20), qty: 5, reason: "样花枯萎" },
+  { item: "sunflower", date: d(2026, 11, 24), qty: 2, reason: "Wilted heads" },
+  { item: "duplexPaper", date: d(2026, 11, 27), qty: 3, reason: "Torn in storage" },
+  { item: "satinRibbon", date: d(2026, 12, 2), qty: 0.5, reason: "Offcuts" },
+];
+
+// One past CONFIRMED stocktake (Nov 30): counted = book + diff. The book
+// quantity is computed from the database at seed time, so the adjustment
+// stays consistent with whatever purchases/sales already exist.
+export const STOCKTAKE = {
+  date: d(2026, 11, 30),
+  noteZh: "月底例行盘点",
+  noteEn: "Month-end routine count",
+  // intended differences (item key → diff in base units)
+  diffs: { redRose: -12, duplexPaper: 3 },
+};
 
 // run directly (prisma db seed / node prisma/seed.mjs), not when imported by tests
 const isEntry =

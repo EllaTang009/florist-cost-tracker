@@ -62,6 +62,8 @@ const itemCreateBase = z.object({
   subcategoryId: z.coerce.number().int().positive().nullable().optional(),
   defaultPurchaseUnit: unitSchema.nullable().optional(),
   defaultConversionFactor: z.coerce.number().positive().nullable().optional(),
+  // low-stock warning level in base units (null = no warning)
+  lowStockThreshold: z.coerce.number().nonnegative().nullable().optional(),
   notes: z.string().trim().nullable().optional(),
   aliases: z.array(z.string()).optional(),
 });
@@ -185,3 +187,77 @@ export const purchaseOrderInputSchema = z
       }
     }
   });
+
+// ---------- Phase 5: products, sales, wastage, stocktakes ----------
+
+// One recipe line: quantity in the ITEM's base units. Whole numbers for
+// countable base units (stems/sheets/pieces/blocks — you can't use 2.5
+// stems); decimals allowed for measurable ones (meters). Enforced in the
+// service, which knows each item's base unit.
+export const productLineInputSchema = z.object({
+  itemId: z.coerce.number().int().positive(),
+  quantity: z.coerce.number().positive(),
+});
+
+const productBaseObject = z.object({
+  nameZh: z.string().trim().nullable().optional(),
+  nameEn: z.string().trim().nullable().optional(),
+  defaultPrice: z.coerce.number().nonnegative(),
+  photoId: z.coerce.number().int().positive().nullable().optional(),
+  lines: z.array(productLineInputSchema).min(1),
+});
+
+export const productInputSchema = productBaseObject.refine(
+  (p) => (p.nameZh && p.nameZh.trim()) || (p.nameEn && p.nameEn.trim()),
+  {
+    message: "nameZh or nameEn required",
+  }
+);
+
+export const productUpdateSchema = productBaseObject.partial().extend({
+  isActive: z.boolean().optional(),
+});
+
+// A sale carries the FINAL consumed quantities per line (recipe × sale
+// quantity, possibly adjusted for this sale). Omitted = straight recipe.
+export const saleLineInputSchema = z.object({
+  itemId: z.coerce.number().int().positive(),
+  quantity: z.coerce.number().positive(),
+});
+
+export const saleInputSchema = z.object({
+  saleDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "YYYY-MM-DD"),
+  productId: z.coerce.number().int().positive(),
+  quantity: z.coerce.number().positive(),
+  // actual price per product; omitted = the product's default price
+  unitPrice: z.coerce.number().nonnegative().nullable().optional(),
+  note: z.string().trim().nullable().optional(),
+  lines: z.array(saleLineInputSchema).optional(),
+});
+
+export const wastageInputSchema = z.object({
+  wasteDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "YYYY-MM-DD"),
+  itemId: z.coerce.number().int().positive(),
+  quantity: z.coerce.number().positive(),
+  reason: z.string().trim().nullable().optional(),
+});
+
+export const stocktakeLineInputSchema = z.object({
+  itemId: z.coerce.number().int().positive(),
+  countedQty: z.coerce.number().nonnegative(),
+});
+
+export const stocktakeCreateSchema = z.object({
+  takeDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "YYYY-MM-DD"),
+  note: z.string().trim().nullable().optional(),
+  photoIds: z.array(z.coerce.number().int().positive()).optional(),
+  lines: z.array(stocktakeLineInputSchema).min(1),
+});
+
+// Updates counted quantities / photos; confirm=true finalizes the count.
+export const stocktakeUpdateSchema = z.object({
+  note: z.string().trim().nullable().optional(),
+  photoIds: z.array(z.coerce.number().int().positive()).optional(),
+  lines: z.array(stocktakeLineInputSchema).optional(),
+  confirm: z.boolean().optional(),
+});

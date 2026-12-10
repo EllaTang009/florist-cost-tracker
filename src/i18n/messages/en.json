@@ -17,7 +17,8 @@
     "inactive": "Inactive",
     "back": "Back",
     "saved": "Saved",
-    "required": "required"
+    "required": "required",
+    "select": "Select"
   },
   "nav": {
     "dashboard": "Dashboard",
@@ -25,7 +26,10 @@
     "items": "Items",
     "suppliers": "Suppliers",
     "subcategories": "Subcategories",
-    "reports": "Reports"
+    "reports": "Reports",
+    "products": "Products",
+    "sales": "Sales",
+    "stock": "Stock"
   },
   "language": {
     "label": "Language",
@@ -54,7 +58,13 @@
     "goScan": "Scan a receipt",
     "goItems": "Manage items",
     "goSuppliers": "Manage suppliers",
-    "goPurchases": "Record a purchase"
+    "goPurchases": "Record a purchase",
+    "dashRevenue": "Revenue (sales)",
+    "dashCogs": "Cost of goods sold",
+    "dashGrossProfit": "Gross profit",
+    "dashLosses": "Losses",
+    "dashWastageShort": "Wastage",
+    "dashStocktakeShort": "Stocktake"
   },
   "suppliers": {
     "title": "Suppliers",
@@ -138,7 +148,9 @@
     "softDeleted": "Item is referenced by purchases, so it was deactivated instead of deleted.",
     "aliasAdded": "Alias added.",
     "aliasRemoved": "Alias removed.",
-    "manageSubcategories": "Manage subcategories"
+    "manageSubcategories": "Manage subcategories",
+    "lowStockThreshold": "Low-stock threshold",
+    "lowStockThresholdHint": "Warn on the stock page when stock falls to this level (base units). Leave empty to disable."
   },
   "units": {
     "STEM": "stem",
@@ -181,7 +193,9 @@
     "AI_TIMEOUT": "The AI request timed out — the photo may be too large. Try again.",
     "AI_UNREACHABLE": "Could not reach the AI provider. Check the network or AI_BASE_URL.",
     "EXTRACTION_INVALID": "The AI response was not valid. Please try again or enter the order manually.",
-    "EXTRACTION_FAILED": "Extraction failed. Please try again or enter the order manually."
+    "EXTRACTION_FAILED": "Extraction failed. Please try again or enter the order manually.",
+    "RECIPE_WHOLE": "{item} is counted in {baseUnit} — quantities must be whole numbers",
+    "STOCKTAKE_CONFIRMED": "Confirmed stocktakes can no longer be edited"
   },
   "scan": {
     "title": "Scan receipt",
@@ -358,6 +372,97 @@
     "historyPick": "Pick an item…",
     "historyNote": "Average cost per base unit by purchase month.",
     "historyBySupplier": "By supplier (same range)",
-    "historyNoPurchases": "No purchases of this item in the range."
+    "historyNoPurchases": "No purchases of this item in the range.",
+    "tabProducts": "Products",
+    "bestMargin": "Best margin",
+    "worstMargin": "Worst margin",
+    "colProduct": "Product",
+    "colRevenue": "Revenue",
+    "colCogs": "COGS",
+    "colProfit": "Profit",
+    "colMargin": "Margin"
+  },
+  "products": {
+    "title": "Products",
+    "subtitle": "Bouquets and other things you sell, with their recipe (materials used).",
+    "newProduct": "New product",
+    "nameZh": "Chinese name",
+    "nameEn": "English name",
+    "defaultPrice": "Default sale price (USD)",
+    "photo": "Photo",
+    "recipe": "Recipe",
+    "recipeHint": "Materials consumed per product sold, in each item's base units.",
+    "addLine": "Add material",
+    "recipeCost": "Material cost",
+    "costUnknown": "unknown (no purchases yet)",
+    "grossMargin": "Gross margin",
+    "colProduct": "Product",
+    "colPrice": "Price",
+    "colRecipeCost": "Material cost",
+    "colMargin": "Margin",
+    "colActions": "Actions",
+    "noProducts": "No products yet — create your first one."
+  },
+  "sales": {
+    "title": "Sales",
+    "subtitle": "Record what you sold — stock and profit are tracked automatically.",
+    "recordTitle": "Record a sale",
+    "date": "Date",
+    "product": "Product",
+    "quantity": "Quantity",
+    "unitPrice": "Unit price (USD)",
+    "note": "Note",
+    "adjustRecipe": "Adjust materials for this sale",
+    "negativeStock": "Stock is now negative: {name} ({stock} left) — was a purchase missed?",
+    "saveSale": "Save sale",
+    "saved": "Sale saved — stock updated.",
+    "historyTitle": "Recent sales",
+    "revenue": "Revenue",
+    "cost": "Cost",
+    "profit": "Profit",
+    "margin": "Margin",
+    "noSales": "No sales recorded yet."
+  },
+  "stock": {
+    "title": "Stock",
+    "subtitle": "Book stock from purchases, sales, wastage and stocktakes.",
+    "tabStock": "Stock",
+    "tabWastage": "Wastage",
+    "tabStocktake": "Stocktake",
+    "allCategories": "All categories",
+    "catFlower": "Flowers",
+    "catSupply": "Supplies",
+    "problemsOnly": "Only low / negative stock",
+    "negativeBadge": "NEGATIVE",
+    "colItem": "Item",
+    "colStock": "Stock",
+    "colAvgCost": "Avg cost",
+    "colValue": "Stock value",
+    "colThreshold": "Low threshold",
+    "colLastTake": "Last count",
+    "noRows": "Nothing to show.",
+    "stockHint": "Stock = purchased − sold − wasted ± stocktake adjustments. Negative stock usually means a purchase was not recorded.",
+    "date": "Date",
+    "quantity": "Quantity",
+    "reason": "Reason",
+    "saveWastage": "Record wastage",
+    "noWastage": "No wastage recorded.",
+    "colCost": "Cost",
+    "startCount": "Start stocktake",
+    "colBook": "Book",
+    "colCounted": "Counted",
+    "colDiff": "Diff",
+    "saveDraft": "Save draft",
+    "draftsTitle": "Draft counts",
+    "lineCount": "{count} lines",
+    "confirm": "Confirm",
+    "historyTitle": "History",
+    "lines": "Lines",
+    "colLoss": "Loss",
+    "view": "View",
+    "noTakes": "No stocktakes yet.",
+    "takeTitle": "Stocktake {date}",
+    "photo": "Photo",
+    "note": "Note"
   }
 }

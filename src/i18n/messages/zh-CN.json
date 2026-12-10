@@ -17,7 +17,8 @@
     "inactive": "已停用",
     "back": "返回",
     "saved": "已保存",
-    "required": "必填"
+    "required": "必填",
+    "select": "请选择"
   },
   "nav": {
     "dashboard": "总览",
@@ -25,7 +26,10 @@
     "items": "商品",
     "suppliers": "供应商",
     "subcategories": "子分类",
-    "reports": "报表"
+    "reports": "报表",
+    "products": "成品",
+    "sales": "销售",
+    "stock": "库存"
   },
   "language": {
     "label": "语言",
@@ -54,7 +58,13 @@
     "goScan": "拍小票记账",
     "goItems": "管理商品",
     "goSuppliers": "管理供应商",
-    "goPurchases": "记一笔采购"
+    "goPurchases": "记一笔采购",
+    "dashRevenue": "销售收入",
+    "dashCogs": "销售成本",
+    "dashGrossProfit": "毛利",
+    "dashLosses": "损耗",
+    "dashWastageShort": "报损",
+    "dashStocktakeShort": "盘亏"
   },
   "suppliers": {
     "title": "供应商",
@@ -138,7 +148,9 @@
     "softDeleted": "该商品已有采购记录，已自动改为停用而不是删除。",
     "aliasAdded": "别名已添加。",
     "aliasRemoved": "别名已删除。",
-    "manageSubcategories": "管理子分类"
+    "manageSubcategories": "管理子分类",
+    "lowStockThreshold": "低库存提醒线",
+    "lowStockThresholdHint": "库存降到该数量（按基本单位）时在库存页提醒；留空表示不提醒。"
   },
   "units": {
     "STEM": "支",
@@ -181,7 +193,9 @@
     "AI_TIMEOUT": "AI 请求超时——照片可能太大，请重试。",
     "AI_UNREACHABLE": "无法连接 AI 服务，请检查网络或 AI_BASE_URL。",
     "EXTRACTION_INVALID": "AI 返回的结果不合法，请重试或改用手动录入。",
-    "EXTRACTION_FAILED": "识别失败，请重试或改用手动录入。"
+    "EXTRACTION_FAILED": "识别失败，请重试或改用手动录入。",
+    "RECIPE_WHOLE": "{item}按{baseUnit}计数，配方数量必须为整数",
+    "STOCKTAKE_CONFIRMED": "已确认的盘点不能再修改"
   },
   "scan": {
     "title": "拍小票记账",
@@ -358,6 +372,97 @@
     "historyPick": "选择商品…",
     "historyNote": "按采购月份统计的基本单位平均成本。",
     "historyBySupplier": "按供应商（同一时间段）",
-    "historyNoPurchases": "该时间段内没有此商品的采购。"
+    "historyNoPurchases": "该时间段内没有此商品的采购。",
+    "tabProducts": "成品利润",
+    "bestMargin": "毛利最高",
+    "worstMargin": "毛利最低",
+    "colProduct": "成品",
+    "colRevenue": "收入",
+    "colCogs": "成本",
+    "colProfit": "毛利",
+    "colMargin": "毛利率"
+  },
+  "products": {
+    "title": "成品",
+    "subtitle": "店里的花束等商品，以及配方（所用材料）。",
+    "newProduct": "新增成品",
+    "nameZh": "中文名称",
+    "nameEn": "英文名称",
+    "defaultPrice": "默认售价（美元）",
+    "photo": "照片",
+    "recipe": "配方",
+    "recipeHint": "每售出一件所耗用的材料，按各物料的基本单位填写。",
+    "addLine": "添加材料",
+    "recipeCost": "材料成本",
+    "costUnknown": "未知（还没有采购）",
+    "grossMargin": "毛利",
+    "colProduct": "成品",
+    "colPrice": "售价",
+    "colRecipeCost": "材料成本",
+    "colMargin": "毛利",
+    "colActions": "操作",
+    "noProducts": "还没有成品，先新增一个吧。"
+  },
+  "sales": {
+    "title": "销售",
+    "subtitle": "记录卖出的商品——库存和利润自动计算。",
+    "recordTitle": "记录销售",
+    "date": "日期",
+    "product": "成品",
+    "quantity": "数量",
+    "unitPrice": "单价（美元）",
+    "note": "备注",
+    "adjustRecipe": "本次销售调整用料",
+    "negativeStock": "售出后库存为负：{name}（剩 {stock}）——是不是漏记了采购？",
+    "saveSale": "保存销售",
+    "saved": "销售已保存，库存已更新。",
+    "historyTitle": "近期销售",
+    "revenue": "收入",
+    "cost": "成本",
+    "profit": "毛利",
+    "margin": "毛利率",
+    "noSales": "还没有销售记录。"
+  },
+  "stock": {
+    "title": "库存",
+    "subtitle": "账面库存来自采购、销售、报损与盘点。",
+    "tabStock": "库存",
+    "tabWastage": "报损",
+    "tabStocktake": "盘点",
+    "allCategories": "全部类别",
+    "catFlower": "花材",
+    "catSupply": "资材",
+    "problemsOnly": "只看低库存/负库存",
+    "negativeBadge": "负库存",
+    "colItem": "物料",
+    "colStock": "库存",
+    "colAvgCost": "均价",
+    "colValue": "库存金额",
+    "colThreshold": "提醒线",
+    "colLastTake": "上次盘点",
+    "noRows": "暂无数据。",
+    "stockHint": "库存 = 采购 − 销售 − 报损 ± 盘点调整。负库存通常说明有采购漏记了。",
+    "date": "日期",
+    "quantity": "数量",
+    "reason": "原因",
+    "saveWastage": "登记报损",
+    "noWastage": "还没有报损记录。",
+    "colCost": "成本",
+    "startCount": "开始盘点",
+    "colBook": "账面",
+    "colCounted": "实盘",
+    "colDiff": "差异",
+    "saveDraft": "保存草稿",
+    "draftsTitle": "草稿盘点",
+    "lineCount": "{count} 行",
+    "confirm": "确认",
+    "historyTitle": "历史盘点",
+    "lines": "行数",
+    "colLoss": "盘亏金额",
+    "view": "查看",
+    "noTakes": "还没有盘点记录。",
+    "takeTitle": "盘点 {date}",
+    "photo": "照片",
+    "note": "备注"
   }
 }

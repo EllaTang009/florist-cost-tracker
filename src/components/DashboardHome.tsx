@@ -48,7 +48,14 @@ export default function DashboardHome({ baseCurrency }: { baseCurrency: string }
     );
   }
 
-  const empty = !loading && summary && summary.month.orders === 0;
+  const m = summary?.month;
+  const empty = !loading && summary && (m?.orders ?? 0) === 0 && (m?.revenue ?? 0) === 0;
+
+  const hasSalesFigures =
+    summary != null &&
+    (summary.month.revenue !== 0 ||
+      summary.month.wastageCost !== 0 ||
+      summary.month.stocktakeLoss !== 0);
 
   return (
     <div className="mt-6">
@@ -65,8 +72,39 @@ export default function DashboardHome({ baseCurrency }: { baseCurrency: string }
         </p>
       )}
 
-      {summary && summary.month.orders > 0 && (
+      {summary && (summary.month.orders > 0 || summary.month.revenue > 0) && (
         <>
+          {/* profit row — sales vs COGS */}
+          {hasSalesFigures && (
+            <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+              <Card label={t("dashRevenue")}>
+                <div className="text-2xl font-semibold">{money(summary.month.revenue)}</div>
+              </Card>
+              <Card label={t("dashCogs")}>
+                <div className="text-2xl font-semibold">{money(summary.month.cogs)}</div>
+              </Card>
+              <Card label={t("dashGrossProfit")}>
+                <div className="text-2xl font-semibold">
+                  {money(summary.month.grossProfit)}
+                  {summary.month.marginPct != null && (
+                    <span className="ml-2 text-sm font-normal text-zinc-500">
+                      {summary.month.marginPct.toFixed(1)}%
+                    </span>
+                  )}
+                </div>
+              </Card>
+              <Card label={t("dashLosses")}>
+                <div className="text-2xl font-semibold">
+                  {money(summary.month.wastageCost + summary.month.stocktakeLoss)}
+                </div>
+                <div className="mt-1 text-xs text-zinc-500">
+                  {t("dashWastageShort")}: {money(summary.month.wastageCost)} ·{" "}
+                  {t("dashStocktakeShort")}: {money(summary.month.stocktakeLoss)}
+                </div>
+              </Card>
+            </div>
+          )}
+
           {/* cost cards */}
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
             <Card label={t("dashTotal")}>

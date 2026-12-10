@@ -48,6 +48,7 @@ const num = (v: unknown): number => {
   const n = Number(v ?? 0);
   return Number.isFinite(n) ? n : 0;
 };
+export { num };
 
 // ---------- shared aggregates ----------
 
@@ -118,18 +119,61 @@ async function topFlowers(
   });
 }
 
+// Sales side for a month window: revenue, COGS (per-sale snapshots),
+// recorded wastage cost and confirmed stocktake loss (shortfalls only).
+async function salesTotals(
+  prisma: PrismaClient,
+  start: string,
+  end: string
+): Promise<{ revenue: number; cogs: number; wastageCost: number; stocktakeLoss: number }> {
+  const [sales, wast, loss] = await Promise.all([
+    prisma.$queryRaw<{ revenue: string | null; cogs: string | null }[]>`
+      SELECT COALESCE(SUM("revenue"), 0) AS revenue, COALESCE(SUM("cogs"), 0) AS cogs
+      FROM sales
+      WHERE "saleDate" >= ${start}::date AND "saleDate" < ${end}::date`,
+    prisma.$queryRaw<{ cost: string | null }[]>`
+      SELECT COALESCE(SUM("costBase"), 0) AS cost
+      FROM wastages
+      WHERE "wasteDate" >= ${start}::date AND "wasteDate" < ${end}::date`,
+    prisma.$queryRaw<{ cost: string | null }[]>`
+      SELECT COALESCE(SUM(stl."costBase"), 0) AS cost
+      FROM stocktake_lines stl
+      JOIN stocktakes st ON st."id" = stl."stocktakeId"
+      WHERE st."status" = 'CONFIRMED'
+        AND stl."diffQty" < 0
+        AND st."takeDate" >= ${start}::date AND st."takeDate" < ${end}::date`,
+  ]);
+  return {
+    revenue: num(sales[0]?.revenue),
+    cogs: num(sales[0]?.cogs),
+    wastageCost: num(wast[0]?.cost),
+    stocktakeLoss: num(loss[0]?.cost),
+  };
+}
+
+function withProfit(t: Omit<MonthTotals, "grossProfit" | "marginPct">): MonthTotals {
+  const grossProfit = t.revenue - t.cogs;
+  return {
+    ...t,
+    grossProfit,
+    marginPct: t.revenue > 0 ? (grossProfit / t.revenue) * 100 : null,
+  };
+}
+
 export async function monthSummary(prisma: PrismaClient, month: string): Promise<MonthSummary> {
   const { start, end } = monthWindow(month);
   const prev = monthWindow(shiftMonth(month, -1));
-  const [totals, cats, tops, prevTotals, prevCats] = await Promise.all([
+  const [totals, cats, tops, prevTotals, prevCats, sales, prevSales] = await Promise.all([
     orderTotals(prisma, start, end),
     categorySpend(prisma, start, end),
     topFlowers(prisma, start, end, 5),
     orderTotals(prisma, prev.start, prev.end),
     categorySpend(prisma, prev.start, prev.end),
+    salesTotals(prisma, start, end),
+    salesTotals(prisma, prev.start, prev.end),
   ]);
-  const thisMonth: MonthTotals = { ...totals, ...cats };
-  const prevMonth: MonthTotals = { ...prevTotals, ...prevCats };
+  const thisMonth = withProfit({ ...totals, ...cats, ...sales });
+  const prevMonth = withProfit({ ...prevTotals, ...prevCats, ...prevSales });
   return {
     month: { ...thisMonth, topFlowers: tops },
     prevMonth,
@@ -205,7 +249,7 @@ export async function spendByCategory(
   start: string,
   end: string
 ): Promise<ByCategoryReport> {
-  const [cats, feesAndTotal, subRows] = await Promise.all([
+  const [cats, feesAndTotal, subRows, sales] = await Promise.all([
     categorySpend(prisma, start, end),
     orderTotals(prisma, start, end),
     prisma.$queryRaw<{ id: number | null; nameZh: string | null; nameEn: string | null; spend: string }[]>`
@@ -218,12 +262,15 @@ export async function spendByCategory(
         AND i.category = 'SUPPLY'
       GROUP BY sc.id, sc."nameZh", sc."nameEn"
       ORDER BY spend DESC`,
+    salesTotals(prisma, start, end),
   ]);
   return {
     flower: cats.flower,
     supply: cats.supply,
     fees: feesAndTotal.fees,
     total: feesAndTotal.total,
+    wastageCost: sales.wastageCost,
+    stocktakeLoss: sales.stocktakeLoss,
     subcategories: subRows.map((r) => ({
       id: r.id,
       nameZh: r.nameZh,

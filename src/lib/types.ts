@@ -40,6 +40,7 @@ export type ItemDTO = {
   subcategoryId: number | null;
   defaultPurchaseUnit: string | null;
   defaultConversionFactor: string | null; // Prisma Decimal → string in JSON
+  lowStockThreshold: string | null; // Prisma Decimal → string in JSON
   notes: string | null;
   isActive: boolean;
   subcategory: SubcategoryLite | null;
@@ -131,6 +132,13 @@ export type MonthTotals = {
   orders: number;
   ordersAI: number;
   ordersManual: number;
+  // sales side (Phase 5) — revenue/COGS in the base currency
+  revenue: number;
+  cogs: number;
+  grossProfit: number;
+  marginPct: number | null; // gross profit ÷ revenue; null when no revenue
+  wastageCost: number;
+  stocktakeLoss: number;
 };
 
 export type TopFlowerRow = {
@@ -171,6 +179,8 @@ export type ByCategoryReport = {
   supply: number;
   fees: number;
   total: number;
+  wastageCost: number;
+  stocktakeLoss: number;
   subcategories: { id: number | null; nameZh: string | null; nameEn: string | null; spend: number }[];
 };
 
@@ -200,4 +210,118 @@ export type ItemHistoryReport = {
     avg: number;
     avgCny: number | null;
   }[];
+};
+
+// ---------- Phase 5: products, sales, stock, wastage, stocktake ----------
+
+// Book stock rows are built in stock.ts (numbers already mapped).
+export type { StockRow } from "./stock.ts";
+
+export type PhotoDTO = {
+  id: number;
+  url: string; // /api/photos/<id>/file
+  originalName: string;
+};
+
+export type ProductLineDTO = {
+  itemId: number;
+  quantity: number; // base units
+  item: { nameZh: string | null; nameEn: string | null; baseUnit: string };
+};
+
+export type ProductDTO = {
+  id: number;
+  nameZh: string | null;
+  nameEn: string | null;
+  defaultPrice: number;
+  isActive: boolean;
+  photo: PhotoDTO | null;
+  lines: ProductLineDTO[];
+};
+
+// List row with the recipe cost priced at the current average item costs.
+export type ProductListRow = {
+  id: number;
+  nameZh: string | null;
+  nameEn: string | null;
+  defaultPrice: number;
+  isActive: boolean;
+  photo: PhotoDTO | null;
+  recipeCost: number | null; // null when an ingredient was never purchased
+  margin: number | null;
+  marginPct: number | null;
+};
+
+export type SaleLineDTO = {
+  itemId: number;
+  quantity: number;
+  costPerUnit: number;
+  costBase: number;
+  item: { nameZh: string | null; nameEn: string | null; baseUnit: string };
+};
+
+export type SaleDTO = {
+  id: number;
+  saleDate: string;
+  productId: number;
+  product: { nameZh: string | null; nameEn: string | null };
+  quantity: number;
+  unitPrice: number;
+  revenue: number;
+  cogs: number;
+  note: string | null;
+  lines: SaleLineDTO[];
+};
+
+export type WastageRow = {
+  id: number;
+  wasteDate: string;
+  itemId: number;
+  item: { nameZh: string | null; nameEn: string | null; baseUnit: string };
+  quantity: number;
+  reason: string | null;
+  costBase: number;
+};
+
+export type StocktakeLineDTO = {
+  id: number;
+  itemId: number;
+  item: { nameZh: string | null; nameEn: string | null; baseUnit: string };
+  bookQty: number;
+  countedQty: number;
+  diffQty: number;
+  costPerUnit: number;
+  costBase: number;
+};
+
+export type StocktakeDTO = {
+  id: number;
+  takeDate: string;
+  status: "DRAFT" | "CONFIRMED";
+  note: string | null;
+  confirmedAt: string | null;
+  photos: PhotoDTO[];
+  lines: StocktakeLineDTO[];
+};
+
+export type StocktakeListRow = {
+  id: number;
+  takeDate: string;
+  status: "DRAFT" | "CONFIRMED";
+  note: string | null;
+  lineCount: number;
+  loss: number; // Σ shortfall cost
+  gain: number; // Σ found-stock value (diff > 0)
+};
+
+// Profit per product over a report range.
+export type ByProductRow = {
+  productId: number;
+  nameZh: string | null;
+  nameEn: string | null;
+  qty: number;
+  revenue: number;
+  cogs: number;
+  profit: number;
+  marginPct: number | null;
 };

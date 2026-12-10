@@ -20,6 +20,15 @@ export default async function Header() {
           <Link className="hover:text-zinc-950 dark:hover:text-zinc-100" href="/purchases">
             {t("purchases")}
           </Link>
+          <Link className="hover:text-zinc-950 dark:hover:text-zinc-100" href="/products">
+            {t("products")}
+          </Link>
+          <Link className="hover:text-zinc-950 dark:hover:text-zinc-100" href="/sales">
+            {t("sales")}
+          </Link>
+          <Link className="hover:text-zinc-950 dark:hover:text-zinc-100" href="/stock">
+            {t("stock")}
+          </Link>
           <Link className="hover:text-zinc-950 dark:hover:text-zinc-100" href="/items">
             {t("items")}
           </Link>

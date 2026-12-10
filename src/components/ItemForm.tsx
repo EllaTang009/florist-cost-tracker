@@ -37,6 +37,7 @@ export default function ItemForm({ itemId }: { itemId?: number }) {
     subcategoryId: "",
     defaultPurchaseUnit: "BUNCH",
     defaultConversionFactor: "",
+    lowStockThreshold: "",
     notes: "",
   });
 
@@ -61,6 +62,7 @@ export default function ItemForm({ itemId }: { itemId?: number }) {
           defaultConversionFactor: item.defaultConversionFactor
             ? String(Number(item.defaultConversionFactor))
             : "",
+          lowStockThreshold: item.lowStockThreshold ? String(Number(item.lowStockThreshold)) : "",
           notes: item.notes ?? "",
         });
         setAliases(item.aliases.map((a) => ({ id: a.id, alias: a.alias })));
@@ -101,6 +103,7 @@ export default function ItemForm({ itemId }: { itemId?: number }) {
             ? Number(form.defaultConversionFactor)
             : null,
         notes: form.notes || null,
+        lowStockThreshold: form.lowStockThreshold ? Number(form.lowStockThreshold) : null,
         ...(itemId ? {} : { aliases: aliases.map((a) => a.alias) }),
       });
       if (itemId) {
@@ -266,6 +269,19 @@ export default function ItemForm({ itemId }: { itemId?: number }) {
             )}
           </div>
         )}
+        <div>
+          <label className={label}>{t("lowStockThreshold")}</label>
+          <input
+            type="number"
+            min="0"
+            step={factorMustBeInteger(form.baseUnit as Unit) ? "1" : "0.001"}
+            inputMode={factorMustBeInteger(form.baseUnit as Unit) ? "numeric" : "decimal"}
+            className={input}
+            value={form.lowStockThreshold}
+            onChange={(e) => setForm({ ...form, lowStockThreshold: e.target.value })}
+          />
+          <p className="mt-1 text-xs text-zinc-400">{t("lowStockThresholdHint")}</p>
+        </div>
         <div className="sm:col-span-2">
           <label className={label}>{t("notes")}</label>
           <textarea

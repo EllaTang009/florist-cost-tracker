@@ -80,6 +80,72 @@ The app stores $2.0250 (4 decimals) and *displays* $2.03 (2 decimals).
   cached rate and shows a bilingual warning asking the owner to double-check
   it — saving is never blocked.
 
+## Stock: quantities and weighted average cost
+
+Book stock and the average cost per base unit are **derived from the
+movement tables on every read** (`src/lib/stock.ts`) — there is no stock
+counter to keep in sync:
+
+```
+stock   = purchased − sold − wasted + stocktake adjustments (confirmed counts)
+avgCost = Σ lineTotalBase ÷ Σ baseQuantity     (over ALL purchases of the item)
+stock value = stock × avgCost
+```
+
+- **Only purchases move the average.** Selling or wasting consumes stock at
+  the current average but does not change it.
+- **Snapshots freeze the cost.** Each sale line stores `costPerUnit` +
+  `costBase` at record time; a cheaper bouquet bought next month never
+  rewrites the COGS of last month's sale. Wastage and stocktake lines are
+  snapshotted the same way.
+- Items that were never purchased have average cost 0 — their sale COGS
+  snapshot is $0 until the first purchase lands.
+- **Negative stock is allowed and highlighted** (red on the stock page, a
+  warning after saving a sale). It usually means a purchase was not
+  recorded; no purchase is silently invented.
+- Each item can carry a **low-stock threshold** (in base units); the stock
+  page highlights items at or below it.
+
+### Worked example 3 — weighted average cost
+
+> Red roses: buy 1 (bunch of 20) for $30.00 → 20 stems at $1.50.
+> Buy another bunch of 20 for $38.00 → 20 stems at $1.90.
+
+| step | formula | result |
+|---|---|---|
+| avg after 1st purchase | 30.00 ÷ 20 | **$1.50/stem** |
+| avg after 2nd purchase | (30.00 + 38.00) ÷ (20 + 20) | **$1.70/stem** |
+| sell a bouquet using 11 stems | COGS snapshot 11 × 1.70 | **$18.70** |
+| stock after the sale | 40 − 11 | **29 stems**, avg still $1.70 |
+
+The bouquet's recipe cost on the products page uses the *current* average
+($1.70); the sale's recorded COGS ($18.70) stays $18.70 forever.
+
+### Worked example 4 — CNY purchase in the average
+
+> Satin ribbon: 4 rolls × ¥28.00, 25 m per roll, rate 0.1398 →
+> lineTotalBase = 112.00 × 0.1398 = **$15.66**, baseQuantity = 100 m →
+> $0.1566/m. Buying a 5th roll at ¥30.00 (rate 0.1398 → $4.19):
+> avg = (15.66 + 4.19) ÷ 125 = **$0.1588/m**.
+
+## Products, sales, wastage, stocktake
+
+- **Recipe cost** = Σ (quantity × item's current avgCost) — "unknown"
+  until every ingredient has at least one purchase. Margin = default
+  price − recipe cost.
+- **Sales** record the product, quantity and actual price (prefilled with
+  the default). Materials consumed = recipe × quantity, editable per sale.
+  Revenue and COGS are snapshotted at save time.
+- **Wastage** records date, item, quantity (base units) and reason; its
+  cost (quantity × current avg) is a separate "Wastage" figure in reports.
+- **Stocktake**: start a count (book quantity prefilled), enter counted
+  quantities, optionally attach photos, save a draft, then confirm.
+  Confirming snapshots book vs counted, stores the diff and prices
+  shortfalls (`diff < 0 → cost = −diff × avg`) as **Stocktake loss** — a
+  separate reports figure, distinct from wastage. Book stock is corrected
+  by the confirmed diffs. Confirmed counts are locked; drafts can be
+  edited or discarded.
+
 ## Reports
 
 Reports (`/reports`) aggregate the **stored base-currency amounts**
@@ -90,3 +156,8 @@ Reports (`/reports`) aggregate the **stored base-currency amounts**
 - CNY columns show the original-currency amounts (`lineTotal`,
   `deliveryFee`) of CNY orders for reference,
 - the dashboard's "vs last month" % = (this month − last month) ÷ last month.
+
+Sales-side figures (revenue, COGS, wastage cost, stocktake loss, per-product
+profit) aggregate the **snapshotted** amounts over their own date columns
+(`saleDate`, `wasteDate`, `takeDate`), so they stay stable when new
+purchases change today's averages.

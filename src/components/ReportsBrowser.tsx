@@ -20,6 +20,7 @@ import { formatMoney, type Currency } from "@/lib/currency";
 import type {
   ByCategoryReport,
   ByItemRow,
+  ByProductRow,
   BySupplierRow,
   ItemDTO,
   ItemHistoryReport,
@@ -27,13 +28,13 @@ import type {
   TrendRow,
 } from "@/lib/types";
 
-// Cost reports: month-range picker + five views (by item, by category,
-// by supplier, trend chart, per-item cost history), CSV export per table.
+// Cost reports: month-range picker + views (by item, by category, by
+// supplier, by product profit, trend chart, per-item cost history).
 // All numbers come from /api/reports/* (SQL aggregation server-side).
 
 type Money = (v: number) => string;
 type MonthLabel = (m: string) => string;
-type Tab = "items" | "categories" | "suppliers" | "trend" | "history";
+type Tab = "items" | "categories" | "suppliers" | "products" | "trend" | "history";
 
 const CHART_FLOWER = "#e11d48";
 const CHART_SUPPLY = "#52525b";
@@ -67,6 +68,7 @@ export default function ReportsBrowser({ baseCurrency }: { baseCurrency: string 
     { key: "items", label: t("tabItems") },
     { key: "categories", label: t("tabCategories") },
     { key: "suppliers", label: t("tabSuppliers") },
+    { key: "products", label: t("tabProducts") },
     { key: "trend", label: t("tabTrend") },
     { key: "history", label: t("tabHistory") },
   ];
@@ -165,6 +167,8 @@ export default function ReportsBrowser({ baseCurrency }: { baseCurrency: string 
         <CategoriesTab key={`c-${from}-${to}`} from={from} to={to} money={money} monthLabel={monthLabel} locale={locale} />
       ) : tab === "suppliers" ? (
         <SuppliersTab key={`s-${from}-${to}`} from={from} to={to} money={money} monthLabel={monthLabel} locale={locale} />
+      ) : tab === "products" ? (
+        <ProductsTab key={`pr-${from}-${to}`} from={from} to={to} money={money} monthLabel={monthLabel} locale={locale} />
       ) : tab === "trend" ? (
         <TrendTab key={`t-${to}`} to={to} money={money} monthLabel={monthLabel} />
       ) : (
@@ -508,7 +512,84 @@ function SuppliersTab({
   );
 }
 
-// ---------- 3d. trend (stacked monthly bars) ----------
+// ---------- 3d. products (profit per bouquet) ----------
+
+function ProductsTab({
+  from,
+  to,
+  money,
+  monthLabel,
+  locale,
+}: {
+  from: string;
+  to: string;
+  money: Money;
+  monthLabel: MonthLabel;
+  locale: string;
+}) {
+  const t = useTranslations("reports");
+  const [rows, setRows] = useState<ByProductRow[] | null>(null);
+  const [error, setError] = useApiError();
+
+  useEffect(() => {
+    apiFetch<{ rows: ByProductRow[] }>(`/api/reports/by-product?from=${from}-01&to=${to}-01`)
+      .then((d) => setRows(d.rows))
+      .catch((err) => {
+        setError(err);
+        setRows([]);
+      });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [from, to]);
+
+  const sorted = rows
+    ? [...rows].sort((a, b) => (b.marginPct ?? -999) - (a.marginPct ?? -999))
+    : null;
+  const best = sorted && sorted.length > 0 ? sorted[0] : null;
+  const worst = sorted && sorted.length > 1 ? sorted[sorted.length - 1] : null;
+
+  return (
+    <div>
+      {error && <p className="mt-4 text-sm text-red-600 dark:text-red-400">{error}</p>}
+      {best && worst && (
+        <div className="mt-4 grid grid-cols-2 gap-3">
+          <Card label={t("bestMargin")} value={`${displayName(locale, best)} · ${(best.marginPct ?? 0).toFixed(1)}%`} />
+          <Card label={t("worstMargin")} value={`${displayName(locale, worst)} · ${(worst.marginPct ?? 0).toFixed(1)}%`} />
+        </div>
+      )}
+      <TableShell title={`${t("tabProducts")} · ${monthLabel(from)} – ${monthLabel(to)}`}>
+        <table className="w-full text-left text-sm">
+          <thead className="border-b border-zinc-200 text-xs uppercase tracking-wide text-zinc-500 dark:border-zinc-800">
+            <tr>
+              <th className="px-4 py-2">{t("colProduct")}</th>
+              <th className="px-4 py-2 text-right">{t("colQty")}</th>
+              <th className="px-4 py-2 text-right">{t("colRevenue")}</th>
+              <th className="px-4 py-2 text-right">{t("colCogs")}</th>
+              <th className="px-4 py-2 text-right">{t("colProfit")}</th>
+              <th className="px-4 py-2 text-right">{t("colMargin")}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows && rows.length === 0 && <EmptyRow colSpan={6} />}
+            {rows?.map((r) => (
+              <tr key={r.productId} className="border-b border-zinc-100 last:border-0 dark:border-zinc-900">
+                <td className="px-4 py-2 font-medium">{displayName(locale, r)}</td>
+                <td className="px-4 py-2 text-right">{r.qty}</td>
+                <td className="px-4 py-2 text-right">{money(r.revenue)}</td>
+                <td className="px-4 py-2 text-right text-zinc-500">{money(r.cogs)}</td>
+                <td className={`px-4 py-2 text-right font-medium ${r.profit < 0 ? "text-red-600 dark:text-red-400" : ""}`}>
+                  {money(r.profit)}
+                </td>
+                <td className="px-4 py-2 text-right">{r.marginPct == null ? "—" : `${r.marginPct.toFixed(1)}%`}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </TableShell>
+    </div>
+  );
+}
+
+// ---------- 3e. trend (stacked monthly bars) ----------
 
 function TrendTab({ to, money, monthLabel }: { to: string; money: Money; monthLabel: MonthLabel }) {
   const t = useTranslations("reports");
