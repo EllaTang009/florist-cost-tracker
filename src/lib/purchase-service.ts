@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { ApiError } from "@/lib/api";
+import Decimal from "decimal.js";
 import { BASE_CURRENCY, isCurrency, type Currency } from "@/lib/currency";
 import {
   computeLine,
@@ -138,6 +139,7 @@ async function createOrUpdateOrder(
 
     const orderData = {
       supplierId,
+      invoiceNumber: input.invoiceNumber || null,
       orderDate: new Date(`${input.orderDate}T12:00:00.000Z`),
       source: input.source,
       currency,
@@ -153,15 +155,17 @@ async function createOrUpdateOrder(
     totalBase: totals.totalBase.toFixed(2),
   };
 
-  const lineData = computed.map((c) => ({
+  const lineData = computed.map((c, i) => ({
     itemId: c.item.id,
     rawItemName: c.rawItemName,
     rawUnit: c.rawUnit,
+    attribute: input.lines[i]?.attribute || null,
     quantity: c.quantity.toFixed(3),
     purchaseUnit: c.purchaseUnit,
     conversionFactor: c.conversionFactor.toFixed(4),
     baseQuantity: c.baseQuantity.toFixed(3),
     unitPrice: c.unitPrice.toFixed(4),
+    listPrice: input.lines[i]?.listPrice != null ? new Decimal(input.lines[i].listPrice).toFixed(4) : null,
     lineTotal: c.lineTotal.toFixed(2),
     costPerBaseUnit: c.costPerBaseUnit.toFixed(4),
     lineTotalBase: c.lineTotalBase.toFixed(2),

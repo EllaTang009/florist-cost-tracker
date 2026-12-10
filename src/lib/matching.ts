@@ -171,20 +171,32 @@ export type ExistingOrderLite = {
   orderDate: string; // YYYY-MM-DD
   currency: string;
   totalBase: string; // Decimal → string
+  invoiceNumber?: string | null;
 };
 
-// Possible-duplicate warning: same supplier + same date + (nearly) the same
-// total in the base currency as an order already in the books.
+// Possible-duplicate warning. Two rules:
+// 1. Same supplier + same invoice number → duplicate (the invoice number is
+//    printed by the supplier and is unique per document).
+// 2. Same supplier + same date + (nearly) the same total in the base
+//    currency as an order already in the books.
 export function findPossibleDuplicate(
   existing: ExistingOrderLite[],
   candidate: {
     supplierId: number | null;
     orderDate: string;
     totalBase: number;
+    invoiceNumber?: string | null;
     excludeId?: number;
   }
 ): ExistingOrderLite | null {
-  if (!candidate.supplierId || !candidate.orderDate) return null;
+  if (!candidate.supplierId) return null;
+  const inv = (candidate.invoiceNumber ?? "").trim().toLowerCase();
+  for (const o of existing) {
+    if (o.id === candidate.excludeId || o.supplierId !== candidate.supplierId) continue;
+    const oInv = (o.invoiceNumber ?? "").trim().toLowerCase();
+    if (inv && oInv && inv === oInv) return o;
+  }
+  if (!candidate.orderDate) return null;
   return (
     existing.find(
       (o) =>
@@ -194,4 +206,29 @@ export function findPossibleDuplicate(
         Math.abs(Number(o.totalBase) - candidate.totalBase) < 0.01
     ) ?? null
   );
+}
+
+// Flower-ish receipt names → default new items to category FLOWER with base
+// unit STEM instead of SUPPLY/PIECE. Keyword list over EN + ZH names covers
+// what a small wholesaler actually sells; anything unknown still defaults
+// to supplies, and the owner can always change the category on the review
+// screen.
+const FLOWER_NAME_HINTS = [
+  // english
+  "rose", "carnation", "lily", "tulip", "lisianthus", "stock", "eucalyptus",
+  "hydrangea", "peony", "chrysanthemum", "mum", "sunflower", "daisy",
+  "orchid", "gyp", "baby's breath", "babys breath", "statice", "delphinium",
+  "snapdragon", "ranunculus", "anemone", "alstroemeria", "gerbera", "iris",
+  "freesia", "aster", "fern", "greenery", "foliage", "filler", "wax flower",
+  "leaf", "leatherleaf", "salal", "ruscus", "pittosporum", "hypericum",
+  "protea", "solidago", "limonium", "matricaria", "chamomile", "clematis",
+  // chinese
+  "玫瑰", "康乃馨", "百合", "郁金香", "洋桔梗", "桔梗", "紫罗兰", "尤加利",
+  "绣球", "芍药", "牡丹", "菊花", "小菊", "向日葵", "雏菊", "兰花", "满天星",
+  "勿忘我", "洋甘菊", "非洲菊", "鸢尾", "小苍兰", "龙胆", "叶", "草", "枝",
+];
+
+export function isFlowerName(raw: string): boolean {
+  const q = raw.toLowerCase();
+  return FLOWER_NAME_HINTS.some((h) => q.includes(h.trim().toLowerCase()));
 }

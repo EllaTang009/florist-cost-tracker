@@ -51,11 +51,13 @@ export type PurchaseLineDTO = {
   itemId: number;
   rawItemName: string | null;
   rawUnit: string | null;
+  attribute: string | null;
   quantity: string;
   purchaseUnit: string;
   conversionFactor: string;
   baseQuantity: string;
   unitPrice: string;
+  listPrice: string | null;
   lineTotal: string;
   costPerBaseUnit: string;
   lineTotalBase: string;
@@ -83,6 +85,7 @@ export type PurchaseOrderDTO = {
   supplierId: number;
   orderDate: string;
   source: "MANUAL" | "IMPORT" | "AI";
+  invoiceNumber: string | null;
   currency: string;
   exchangeRateToBase: string;
   deliveryFee: string;

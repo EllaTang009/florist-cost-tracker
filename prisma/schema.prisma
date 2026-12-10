@@ -178,6 +178,9 @@ model PurchaseOrder {
   deliveryFee Decimal        @default(0) @db.Decimal(12, 2)
   otherFee    Decimal        @default(0) @db.Decimal(12, 2)
   feesNote    String?
+  // Supplier's invoice/receipt number (e.g. US wholesale "Invoice #517046")
+  // — printed on the document, used for duplicate detection.
+  invoiceNumber String?
   note        String?
   // Sum of line totals, maintained by the API layer on write.
   subtotal    Decimal        @default(0) @db.Decimal(12, 2)
@@ -211,11 +214,20 @@ model PurchaseLine {
   // Original receipt text, kept for audit.
   rawItemName       String?
   rawUnit           String?
+  // Variant text from the receipt that is NOT a unit — length, grade or
+  // color (e.g. "50CM", "WHITE"). Kept separate from rawUnit so it is never
+  // mistaken for a purchase unit.
+  attribute         String?
   quantity          Decimal  @db.Decimal(12, 3)
   purchaseUnit      Unit
   conversionFactor  Decimal? @db.Decimal(10, 4)
   baseQuantity      Decimal? @db.Decimal(12, 3)
+  // Per-unit price actually paid (after discount). unitPrice feeds the cost
+  // math; the printed list price is kept for reference only.
   unitPrice         Decimal? @db.Decimal(12, 4)
+  // Per-unit list price before discount ("List Price" on US invoices) —
+  // display-only, never used in cost math.
+  listPrice         Decimal? @db.Decimal(12, 4)
   lineTotal         Decimal  @default(0) @db.Decimal(12, 2)
   costPerBaseUnit   Decimal? @db.Decimal(12, 4)
   lineTotalBase         Decimal @default(0) @db.Decimal(12, 2)

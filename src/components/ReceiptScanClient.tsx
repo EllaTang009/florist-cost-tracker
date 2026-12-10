@@ -8,7 +8,8 @@ import { errorMessage } from "@/lib/format";
 // Self-contained module (zod only) — do NOT import "@/lib/ai" here: the
 // index pulls in the openai-compatible provider + prisma for the prompt.
 import { MOCK_SCENARIOS } from "@/lib/ai/extraction";
-import ReceiptReview, { draftFromExtraction, type Draft } from "@/components/ReceiptReview";
+import ReceiptReview from "@/components/ReceiptReview";
+import { draftFromExtraction, type Draft } from "@/lib/receipt-draft";
 import type { ItemDTO, SupplierDTO } from "@/lib/types";
 
 type UploadedFile = { id: number; url: string; originalName: string; sizeBytes: number };
@@ -123,6 +124,9 @@ export default function ReceiptScanClient({
             ],
             shippingFee: acc.shippingFee ?? e.shippingFee,
             otherFee: acc.otherFee ?? e.otherFee,
+            invoiceNumber: acc.invoiceNumber ?? e.invoiceNumber,
+            receiptTotal: acc.receiptTotal ?? e.receiptTotal,
+            totalSaved: acc.totalSaved ?? e.totalSaved,
             feesNote: acc.feesNote ?? e.feesNote,
             note: acc.note ?? e.note,
           };

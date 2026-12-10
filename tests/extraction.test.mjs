@@ -66,15 +66,19 @@ test("mock provider: both scenarios pass the schema and cover the demo cases", a
   // realistic data: exact catalog/alias names, an unknown item, a boxed
   // flower line, a shipping fee and a printed receipt total
   assert.equal(usd.currency, "USD");
-  assert.ok(usd.lines.some((l) => l.rawItemName === "卡罗拉")); // exact alias
+  assert.ok(usd.lines.some((l) => l.rawItemName === "卡罗拉" && l.attribute === "50CM")); // exact alias + variant
   assert.ok(usd.lines.some((l) => l.rawItemName === "尤加利" && l.rawUnit === "箱")); // factor needed
   assert.ok(usd.lines.some((l) => l.rawItemName === "绣球")); // unknown item
   assert.ok(usd.lines.some((l) => l.rawUnit === "扎" && l.unitPrice != null));
+  assert.ok(usd.lines.some((l) => l.listPrice != null)); // wholesale list pricing
   assert.equal(usd.shippingFee, 12);
-  assert.equal(usd.receiptTotal, 361);
+  // checks out: 160+85+72+72+12 = 401
+  assert.equal(usd.receiptTotal, 401);
+  assert.equal(usd.totalSaved, 28);
 
   assert.equal(cny.currency, "CNY");
   assert.equal(cny.shippingFee, 8);
+  assert.equal(cny.invoiceNumber, "817392556331");
   // deliberately ≠ lines+fees (229.8 + 8 = 237.8 vs printed 238): the
   // review screen's cross-check warning has something to show
   assert.equal(cny.receiptTotal, 238);

@@ -6,16 +6,19 @@ import { useLocale, useTranslations } from "next-intl";
 import { useEffect, useMemo, useState } from "react";
 import { apiFetch, ApiClientError } from "@/lib/fetcher";
 import { errorMessage, displayName } from "@/lib/format";
-import { formatMoney, isCurrency, type Currency } from "@/lib/currency";
+import { formatMoney, type Currency } from "@/lib/currency";
 import { FLOWER_PURCHASE_UNITS, SUPPLY_PURCHASE_UNITS } from "@/lib/units";
-import { computeLine, computeOrderTotals, toDecimal, receiptTotalMismatch } from "@/lib/purchase-math";
+import { computeLine, toDecimal } from "@/lib/purchase-math";
 import {
-  normalizeUnit,
-  matchSupplier,
-  matchItem,
   suggestItems,
   findPossibleDuplicate,
 } from "@/lib/matching";
+import {
+  draftCheckSummary,
+  type Draft,
+  type DraftLine,
+  type DraftNewSupplier,
+} from "@/lib/receipt-draft";
 import type {
   ItemDTO,
   PurchaseOrderListDTO,
@@ -23,163 +26,9 @@ import type {
 } from "@/lib/types";
 import type { Unit } from "@prisma/client";
 
-// Editable draft produced by extraction; lives only in memory until the
-// owner confirms - nothing is booked before that.
-export type DraftLine = {
-  key: number;
-  rawItemName: string;
-  rawUnit: string | null;
-  unit: string; // normalized canonical unit ("" = unknown)
-  quantity: string;
-  unitPrice: string;
-  lineTotal: string;
-  confidence: number | null;
-  itemId: number | null;
-  factor: string;
-  rememberAlias: boolean;
-  aliasSaved: boolean;
-  // new-item draft (unmatched lines) — created on confirm, in the same
-  // transaction as the order
-  newNameZh: string;
-  newNameEn: string;
-  newCategory: "FLOWER" | "SUPPLY";
-  newBaseUnit: string;
-};
-
-export type DraftNewSupplier = {
-  name: string;
-  type: "FLOWER_MARKET" | "ONLINE_STORE";
-  platform: string;
-};
-
-export type Draft = {
-  fileIds: number[];
-  images: { id: number; url: string }[];
-  supplierRawName: string | null;
-  supplierId: number | null;
-  // new-supplier draft (no catalog match) — created on confirm
-  newSupplier: DraftNewSupplier | null;
-  orderDate: string;
-  currency: string;
-  rate: string;
-  deliveryFee: string;
-  otherFee: string;
-  receiptTotal: string | null;
-  feesNote: string | null;
-  note: string | null;
-  lines: DraftLine[];
-};
-
 const input =
   "w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 focus:border-zinc-500 focus:outline-none disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100";
 const label = "block text-xs font-medium text-zinc-600 dark:text-zinc-400";
-
-// Builds the in-memory draft from an extraction: matches supplier + items
-// (exact name/alias only), normalizes units, keeps raw text, pre-fills the
-// factor from the item default. Unmatched lines pre-fill a NEW ITEM draft
-// (category/base unit guessed from the receipt's unit word); an unmatched
-// supplier pre-fills a NEW SUPPLIER draft. The remembered factor is fetched
-// async once the component mounts.
-export function draftFromExtraction(
-  extraction: {
-    supplierRawName?: string | null;
-    orderDate?: string | null;
-    currency?: string | null;
-    lines: {
-      rawItemName: string;
-      rawUnit?: string | null;
-      quantity?: number | null;
-      unitPrice?: number | null;
-      lineTotal?: number | null;
-      confidence?: number | null;
-    }[];
-    shippingFee?: number | null;
-    otherFee?: number | null;
-    receiptTotal?: number | null;
-    feesNote?: string | null;
-    note?: string | null;
-  },
-  images: { id: number; url: string }[],
-  suppliers: SupplierDTO[],
-  items: ItemDTO[],
-  baseCurrency: string,
-  today: string,
-  nextKey: () => number
-): Draft {
-  const supplierId = extraction.supplierRawName
-    ? matchSupplier(extraction.supplierRawName, suppliers)
-    : null;
-  return {
-    fileIds: images.map((i) => i.id),
-    images,
-    supplierRawName: extraction.supplierRawName ?? null,
-    supplierId,
-    newSupplier:
-      supplierId == null && extraction.supplierRawName
-        ? {
-            name: extraction.supplierRawName,
-            type: "FLOWER_MARKET",
-            platform: "",
-          }
-        : null,
-    orderDate: extraction.orderDate ?? today,
-    currency:
-      extraction.currency && isCurrency(extraction.currency)
-        ? extraction.currency
-        : baseCurrency,
-    rate: "1",
-    deliveryFee: extraction.shippingFee ? String(extraction.shippingFee) : "",
-    otherFee: extraction.otherFee ? String(extraction.otherFee) : "",
-    receiptTotal:
-      extraction.receiptTotal != null ? String(extraction.receiptTotal) : null,
-    feesNote: extraction.feesNote ?? null,
-    note: extraction.note ?? null,
-    lines: extraction.lines.map((l) => {
-      const itemId = matchItem(l.rawItemName, items);
-      const item = items.find((i) => i.id === itemId) ?? null;
-      const unit =
-        (l.rawUnit ? normalizeUnit(l.rawUnit) : null) ??
-        item?.defaultPurchaseUnit ??
-        item?.baseUnit;
-      // New-item draft guess: flower-ish unit words → FLOWER/STEM; supply
-      // unit words → that unit as base; unknown → SUPPLY/PIECE. ASCII-only
-      // receipt names pre-fill the English name instead.
-      const norm = l.rawUnit ? normalizeUnit(l.rawUnit) : null;
-      const isAscii = /^[\x20-\x7e]+$/.test(l.rawItemName.trim());
-      const newNameZh = isAscii ? "" : l.rawItemName;
-      const newNameEn = isAscii ? l.rawItemName : "";
-      let newCategory: "FLOWER" | "SUPPLY" = "SUPPLY";
-      let newBaseUnit: Unit = "PIECE";
-      if (norm && (FLOWER_PURCHASE_UNITS as string[]).includes(norm)) {
-        newCategory = "FLOWER";
-        newBaseUnit = "STEM";
-      } else if (norm && (SUPPLY_PURCHASE_UNITS as string[]).includes(norm)) {
-        newCategory = "SUPPLY";
-        newBaseUnit = norm;
-      }
-      return {
-        key: nextKey(),
-        rawItemName: l.rawItemName,
-        rawUnit: l.rawUnit ?? null,
-        unit: unit ?? "",
-        quantity: l.quantity != null ? String(l.quantity) : "",
-        unitPrice: l.unitPrice != null ? String(l.unitPrice) : "",
-        lineTotal: l.lineTotal != null ? String(l.lineTotal) : "",
-        confidence: l.confidence ?? null,
-        itemId,
-        factor: item?.defaultConversionFactor
-          ? String(Number(item.defaultConversionFactor))
-          : "",
-        rememberAlias: false,
-        aliasSaved: false,
-        newNameZh,
-        newNameEn,
-        newCategory,
-        newBaseUnit,
-      };
-    }),
-  };
-}
 
 type LineStatus =
   | "ok"
@@ -410,41 +259,31 @@ export default function ReceiptReview({
     });
   }, [draft, items]);
 
-  const totals = useMemo(() => {
-    if (!draft) return null;
-    const ok = previews.filter((p) => p.ok);
-    if (ok.length === 0) return null;
+  // ALL-lines summary (net + list prices, order currency): every line
+  // counts — including rows still flagged — so the computed number can be
+  // compared against the printed receipt total.
+  const check = useMemo(() => (draft ? draftCheckSummary(draft) : null), [draft]);
+
+  const totalBase = useMemo(() => {
+    if (!draft || !check) return null;
     const rateD = toDecimal(draft.rate);
     if (!rateD || rateD.lte(0)) return null;
-    return computeOrderTotals({
-      lines: ok.flatMap((p) => (p.ok ? [{ lineTotal: p.line.lineTotal }] : [])),
-      deliveryFee: draft.deliveryFee || 0,
-      otherFee: draft.otherFee || 0,
-      exchangeRateToBase: rateD,
-    });
-  }, [draft, previews]);
+    return check.grandNet.times(rateD);
+  }, [draft, check]);
 
   const duplicate = useMemo(() => {
-    if (!draft || !totals) return null;
+    if (!draft || !totalBase) return null;
     return findPossibleDuplicate(recentOrders, {
       supplierId: draft.supplierId,
       orderDate: draft.orderDate,
-      totalBase: Number(totals.totalBase),
+      totalBase: Number(totalBase),
+      invoiceNumber: draft.invoiceNumber || null,
     });
-  }, [draft, totals, recentOrders]);
-
-  // Cross-check: the grand total printed on the receipt vs computed
-  // lines + fees (order currency). Non-blocking — a typo in a fee or a
-  // bundled discount is exactly what the owner should double-check.
-  const totalMismatch = useMemo(() => {
-    if (!draft || !totals) return null;
-    return receiptTotalMismatch(
-      draft.receiptTotal,
-      totals.subtotal.plus(totals.deliveryFee).plus(totals.otherFee)
-    );
-  }, [draft, totals]);
+  }, [draft, totalBase, recentOrders]);
 
   const allValid = !!draft && draft.lines.length > 0 && previews.every((p) => p.ok);
+  const hasIncomplete = !!draft && previews.some((p) => !p.ok);
+  const totalMismatch = check?.mismatch ?? null;
 
   async function confirm() {
     if (!draft) return;
@@ -467,6 +306,7 @@ export default function ReceiptReview({
             orderDate: draft.orderDate,
             currency: draft.currency,
             exchangeRateToBase: draft.currency === baseCurrency ? 1 : draft.rate,
+            invoiceNumber: draft.invoiceNumber.trim() || null,
             deliveryFee: draft.deliveryFee || 0,
             otherFee: draft.otherFee || 0,
             feesNote: draft.feesNote,
@@ -485,10 +325,12 @@ export default function ReceiptReview({
                   : undefined,
               rawItemName: l.rawItemName || null,
               rawUnit: l.rawUnit,
+              attribute: l.attribute || null,
               quantity: l.quantity,
               purchaseUnit: l.unit,
               conversionFactor: l.factor || null,
               unitPrice: l.unitPrice || null,
+              listPrice: l.listPrice || null,
               lineTotal: l.lineTotal || null,
             })),
           },
@@ -738,7 +580,15 @@ export default function ReceiptReview({
                   onChange={(e) => patchDraft(tab, { feesNote: e.target.value || null })}
                 />
               </div>
-              <div className="sm:col-span-2">
+              <div>
+                <label className={label}>{tp("invoiceNumber")}</label>
+                <input
+                  className={input}
+                  value={draft.invoiceNumber}
+                  onChange={(e) => patchDraft(tab, { invoiceNumber: e.target.value })}
+                />
+              </div>
+              <div>
                 <label className={label}>{tp("note")}</label>
                 <input
                   className={input}
@@ -771,6 +621,11 @@ export default function ReceiptReview({
                 </div>
                 <p className="mt-1 text-xs text-zinc-500">
                   {t("receiptSays", { name: l.rawItemName, unit: l.rawUnit ?? "?" })}
+                  {l.attribute && (
+                    <span className="ml-1 rounded border border-zinc-300 px-1 font-medium dark:border-zinc-600">
+                      {l.attribute}
+                    </span>
+                  )}
                 </p>
                 {l.aliasSaved && (
                   <p className="mt-1 text-xs text-emerald-600 dark:text-emerald-400">
@@ -964,7 +819,17 @@ export default function ReceiptReview({
                     )}
                   </div>
                   <div>
-                    <label className={label}>{tp("linePrice")}</label>
+                    <label className={label}>{tp("listPrice")}</label>
+                    <input
+                      className={`${input} line-through decoration-zinc-400`}
+                      type="number"
+                      step="0.0001"
+                      min="0"
+                      placeholder="—"
+                      value={l.listPrice}
+                      onChange={(e) => patchLine(tab, l.key, { listPrice: e.target.value })}
+                    />
+                    <p className="mt-1 text-center text-xs text-zinc-400">{tp("net")}</p>
                     <input
                       className={input}
                       type="number"
@@ -1005,28 +870,60 @@ export default function ReceiptReview({
             );
           })}
 
-          {/* summary + confirm */}
+          {/* summary + confirm — totals include ALL lines (even flagged
+              ones) so they can be compared against the printed receipt */}
           <div className="rounded-xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-950">
-            {totals && (
+            {check && (
               <div className="text-sm">
                 <div className="flex justify-between">
                   <span>{tp("subtotal")}</span>
                   <span>
-                    {formatMoney(Number(totals.subtotal), currency, locale)}
-                    {draft.currency !== baseCurrency && (
+                    {formatMoney(Number(check.netSubtotal), currency, locale)}
+                    {draft.currency !== baseCurrency && totalBase != null && (
                       <span className="ml-2 text-zinc-500">
-                        ({formatMoney(Number(totals.subtotalBase), baseCurrency as Currency, locale)})
+                        ({formatMoney(Number(check.netSubtotal.times(toDecimal(draft.rate) ?? 0)), baseCurrency as Currency, locale)})
                       </span>
                     )}
                   </span>
                 </div>
+                {check.listSubtotal && check.listSubtotal.gt(check.netSubtotal) && (
+                  <div className="mt-1 flex justify-between text-zinc-500">
+                    <span>{t("youSaved")}</span>
+                    <span>
+                      <span className="line-through">
+                        {formatMoney(Number(check.listSubtotal), currency, locale)}
+                      </span>{" "}
+                      <span className="font-medium text-emerald-600 dark:text-emerald-400">
+                        −{formatMoney(Number(check.listSubtotal.minus(check.netSubtotal)), currency, locale)}
+                      </span>
+                      {draft.totalSaved != null &&
+                        Math.abs(Number(check.listSubtotal.minus(check.netSubtotal)) - Number(draft.totalSaved)) > 0.01 && (
+                          <span className="ml-1 text-amber-600 dark:text-amber-400">
+                            ({t("receiptSaysSaved", { amount: formatMoney(Number(draft.totalSaved), currency, locale) })})
+                          </span>
+                        )}
+                    </span>
+                  </div>
+                )}
                 <div className="mt-1 flex justify-between font-semibold">
                   <span>{tp("total")}</span>
-                  <span>{formatMoney(Number(totals.totalBase), baseCurrency as Currency, locale)}</span>
+                  <span>
+                    {formatMoney(Number(check.grandNet), currency, locale)}
+                    {draft.currency !== baseCurrency && (
+                      <span className="ml-2 text-zinc-500">
+                        ({formatMoney(Number(totalBase ?? 0), baseCurrency as Currency, locale)})
+                      </span>
+                    )}
+                  </span>
                 </div>
               </div>
             )}
-            {totalMismatch === true && totals && (
+            {hasIncomplete && (
+              <p className="mt-3 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-700 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-300">
+                {t("incompleteNote")}
+              </p>
+            )}
+            {totalMismatch === true && check && (
               <p className="mt-3 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-700 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-300">
                 {t("totalMismatch", {
                   receipt: formatMoney(
@@ -1034,11 +931,7 @@ export default function ReceiptReview({
                     currency,
                     locale
                   ),
-                  computed: formatMoney(
-                    Number(totals.subtotal.plus(totals.deliveryFee).plus(totals.otherFee)),
-                    currency,
-                    locale
-                  ),
+                  computed: formatMoney(Number(check.grandNet), currency, locale),
                 })}
               </p>
             )}
@@ -1047,6 +940,7 @@ export default function ReceiptReview({
                 {t("duplicateWarning")}{" "}
                 <Link href={`/purchases/${duplicate.id}`} className="underline">
                   #{duplicate.id} · {duplicate.orderDate}
+                  {duplicate.invoiceNumber ? ` · ${duplicate.invoiceNumber}` : ""}
                 </Link>
               </p>
             )}
@@ -1064,6 +958,17 @@ export default function ReceiptReview({
               </button>
               <p className="text-xs text-zinc-500">{t("confirmHint")}</p>
             </div>
+            {/* debug: the model's verbatim JSON */}
+            {draft.raw != null && (
+              <details className="mt-4">
+                <summary className="cursor-pointer text-xs text-zinc-500 hover:underline">
+                  {t("rawResult")}
+                </summary>
+                <pre className="mt-2 max-h-72 overflow-auto rounded-lg bg-zinc-100 p-3 text-xs text-zinc-700 dark:bg-zinc-900 dark:text-zinc-300">
+                  {JSON.stringify(draft.raw, null, 2)}
+                </pre>
+              </details>
+            )}
           </div>
         </div>
       </div>

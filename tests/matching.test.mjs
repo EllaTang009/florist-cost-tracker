@@ -7,6 +7,7 @@ import {
   matchSupplier,
   matchItem,
   suggestItems,
+  isFlowerName,
   findPossibleDuplicate,
 } from "../src/lib/matching.ts";
 
@@ -88,6 +89,40 @@ test("duplicate check: same supplier + date + total warns", () => {
     findPossibleDuplicate(orders, { supplierId: 1, orderDate: "2026-12-08", totalBase: 1577.005 })?.id,
     7 // within a cent
   );
+});
+
+test("duplicate check: same supplier + invoice number warns regardless of date/total", () => {
+  const orders = [
+    { id: 7, supplierId: 1, orderDate: "2026-12-08", currency: "USD", totalBase: "1577.00", invoiceNumber: "517046" },
+  ];
+  assert.equal(
+    findPossibleDuplicate(orders, {
+      supplierId: 1,
+      orderDate: "2026-12-15",
+      totalBase: 999,
+      invoiceNumber: "517046",
+    })?.id,
+    7
+  );
+  // different invoice number → falls back to date+total
+  assert.equal(
+    findPossibleDuplicate(orders, {
+      supplierId: 1,
+      orderDate: "2026-12-15",
+      totalBase: 999,
+      invoiceNumber: "517047",
+    }),
+    null
+  );
+});
+
+test("flower-name hints decide the new-item default category", () => {
+  assert.equal(isFlowerName("ROSE TINT BLACK"), true);
+  assert.equal(isFlowerName("STOCK WHITE"), true);
+  assert.equal(isFlowerName("LISIANTHUS PREMIUM"), true);
+  assert.equal(isFlowerName("尤加利"), true);
+  assert.equal(isFlowerName("太空棉收纳袋"), false);
+  assert.equal(isFlowerName("韩式包装纸"), false);
 });
 
 test("duplicate check: different supplier/date/total does not warn", () => {

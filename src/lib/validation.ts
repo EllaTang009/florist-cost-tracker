@@ -87,10 +87,14 @@ export const purchaseLineInputSchema = z
     newItem: newItemInputSchema.nullable().optional(),
     rawItemName: z.string().trim().nullable().optional(),
     rawUnit: z.string().trim().nullable().optional(),
+    // variant text that is NOT a unit (length/grade/color, e.g. "50CM")
+    attribute: z.string().trim().nullable().optional(),
     quantity: z.coerce.number().positive(),
     purchaseUnit: unitSchema,
     conversionFactor: z.coerce.number().positive().nullable().optional(),
     unitPrice: z.coerce.number().positive().nullable().optional(),
+    // per-unit list price before discount — display-only
+    listPrice: z.coerce.number().positive().nullable().optional(),
     lineTotal: z.coerce.number().positive().nullable().optional(),
   })
   .refine((l) => l.itemId != null || l.newItem != null, {
@@ -101,6 +105,8 @@ export const purchaseOrderInputSchema = z
   .object({
     supplierId: z.coerce.number().int().positive().nullable().optional(),
     newSupplier: newSupplierInputSchema.nullable().optional(),
+    // supplier's invoice/receipt number, for duplicate detection
+    invoiceNumber: z.string().trim().max(64).nullable().optional(),
     // date-only string; stored as UTC-noon @db.Date
     orderDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "YYYY-MM-DD"),
     source: z.enum(["MANUAL", "IMPORT", "AI"]).default("MANUAL"),

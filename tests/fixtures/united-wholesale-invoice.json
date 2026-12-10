@@ -1,0 +1,64 @@
+{
+  "supplierRawName": "UNITED WHOLESALE FLOWERS",
+  "invoiceNumber": "517046",
+  "orderDate": "2026-10-29",
+  "currency": "USD",
+  "lines": [
+    {
+      "rawItemName": "ROSE TINT BLACK",
+      "attribute": "50CM",
+      "rawUnit": null,
+      "quantity": 1,
+      "listPrice": 39.0,
+      "unitPrice": 35.1,
+      "lineTotal": 35.1,
+      "confidence": 0.97
+    },
+    {
+      "rawItemName": "ROSE WHT PLAYA BLANCA",
+      "attribute": "50CM",
+      "rawUnit": null,
+      "quantity": 2,
+      "listPrice": 45.0,
+      "unitPrice": 40.5,
+      "lineTotal": 81.0,
+      "confidence": 0.97
+    },
+    {
+      "rawItemName": "STOCK",
+      "attribute": "WHITE",
+      "rawUnit": null,
+      "quantity": 2,
+      "listPrice": 16.0,
+      "unitPrice": 14.4,
+      "lineTotal": 28.8,
+      "confidence": 0.95
+    },
+    {
+      "rawItemName": "ROSE PNK (PINK)",
+      "attribute": "50CM",
+      "rawUnit": null,
+      "quantity": 1,
+      "listPrice": 34.0,
+      "unitPrice": 30.6,
+      "lineTotal": 30.6,
+      "confidence": 0.96
+    },
+    {
+      "rawItemName": "LISIANTHUS PREMIUM",
+      "attribute": "WHITE",
+      "rawUnit": null,
+      "quantity": 1,
+      "listPrice": 28.0,
+      "unitPrice": 25.2,
+      "lineTotal": 25.2,
+      "confidence": 0.95
+    }
+  ],
+  "shippingFee": 0,
+  "otherFee": null,
+  "receiptTotal": 200.7,
+  "totalSaved": 22.3,
+  "feesNote": null,
+  "note": "You Saved 22.30 · Item Count 7"
+}
