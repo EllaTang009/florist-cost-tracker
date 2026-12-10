@@ -4,6 +4,11 @@
 # Shell scripts must always be LF (executed by sh inside Linux containers).
 *.sh text eol=lf
 
+# SQL migrations and TOML configs must be LF (Postgres rejects NUL bytes that
+# come with UTF-16 output from PowerShell redirection).
+*.sql text eol=lf
+*.toml text eol=lf
+
 # Windows-only scripts stay CRLF.
 *.bat text eol=crlf
 *.cmd text eol=crlf
