@@ -30,7 +30,11 @@ function unitsForCategory(category: "FLOWER" | "SUPPLY"): Unit[] {
   return category === "FLOWER" ? FLOWER_PURCHASE_UNITS : SUPPLY_PURCHASE_UNITS;
 }
 
-async function createOrUpdateOrder(orderId: number | null, input: OrderInput) {
+async function createOrUpdateOrder(
+  orderId: number | null,
+  input: OrderInput,
+  receiptFileIds?: number[]
+) {
   const supplier = await prisma.supplier.findUnique({
     where: { id: input.supplierId },
   });
@@ -152,14 +156,23 @@ async function createOrUpdateOrder(orderId: number | null, input: OrderInput) {
       });
     }
 
+    // Link the scanned receipt files (scan flow) inside the same
+    // transaction — files marked REVIEWED point at the confirmed order.
+    if (receiptFileIds && receiptFileIds.length > 0) {
+      await tx.receiptFile.updateMany({
+        where: { id: { in: receiptFileIds }, purchaseOrderId: null },
+        data: { purchaseOrderId: saved.id, status: "REVIEWED" },
+      });
+    }
+
     return saved;
   });
 
   return order;
 }
 
-export function createPurchaseOrder(input: OrderInput) {
-  return createOrUpdateOrder(null, input);
+export function createPurchaseOrder(input: OrderInput, receiptFileIds?: number[]) {
+  return createOrUpdateOrder(null, input, receiptFileIds);
 }
 
 export function updatePurchaseOrder(id: number, input: OrderInput) {

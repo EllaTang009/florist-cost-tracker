@@ -22,6 +22,7 @@
     "next-intl": "^4.17.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",
+    "sharp": "^0.34.5",
     "zod": "^3.25.76"
   },
   "devDependencies": {
@@ -40,6 +41,7 @@
     "@prisma/client@6.19.3": true,
     "@prisma/engines@6.19.3": true,
     "@parcel/watcher@2.6.0": true,
-    "@swc/core@1.16.30": true
+    "@swc/core@1.16.30": true,
+    "sharp@0.34.5": true
   }
 }

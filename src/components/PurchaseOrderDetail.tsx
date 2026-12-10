@@ -101,7 +101,9 @@ export default function PurchaseOrderDetail({
 
       <div className="mt-4 grid gap-4 sm:grid-cols-4">
         <div className="rounded-xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-950">
-          <p className="text-xs text-zinc-500">{t("source_MANUAL")}</p>
+          <p className="text-xs text-zinc-500">
+            {order.source === "AI" ? t("source_AI") : t("source_MANUAL")}
+          </p>
           <p className="mt-1 text-lg font-semibold">
             {formatMoney(Number(order.totalBase), base, locale)}
           </p>
@@ -131,6 +133,30 @@ export default function PurchaseOrderDetail({
         <p className="mt-4 rounded-lg bg-zinc-50 px-4 py-3 text-sm text-zinc-600 dark:bg-zinc-900 dark:text-zinc-300">
           {order.note}
         </p>
+      )}
+
+      {order.receiptFiles.length > 0 && (
+        <div className="mt-4">
+          <p className="text-xs uppercase tracking-wide text-zinc-500">{t("receiptPhotos")}</p>
+          <div className="mt-2 flex flex-wrap gap-3">
+            {order.receiptFiles.map((f) => (
+              <a
+                key={f.id}
+                href={`/api/uploads/${f.id}/file`}
+                target="_blank"
+                rel="noreferrer"
+                title={f.originalName}
+              >
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={`/api/uploads/${f.id}/file`}
+                  alt={f.originalName}
+                  className="h-24 w-24 rounded-lg border border-zinc-200 object-cover dark:border-zinc-800"
+                />
+              </a>
+            ))}
+          </div>
+        </div>
       )}
 
       <div className="mt-4 overflow-x-auto rounded-xl border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-950">

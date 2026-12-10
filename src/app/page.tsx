@@ -18,8 +18,20 @@ export default async function Home() {
         </p>
         <div className="mx-auto mt-6 flex max-w-xl flex-col justify-center gap-3 sm:flex-row">
           <Link
-            href="/items"
+            href="/purchases/scan"
             className="rounded-full bg-zinc-900 px-5 py-2.5 font-medium text-white transition-colors hover:bg-zinc-700 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-300"
+          >
+            {t("goScan")}
+          </Link>
+          <Link
+            href="/purchases"
+            className="rounded-full border border-zinc-300 px-5 py-2.5 font-medium text-zinc-800 transition-colors hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800"
+          >
+            {t("goPurchases")}
+          </Link>
+          <Link
+            href="/items"
+            className="rounded-full border border-zinc-300 px-5 py-2.5 font-medium text-zinc-800 transition-colors hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800"
           >
             {t("goItems")}
           </Link>

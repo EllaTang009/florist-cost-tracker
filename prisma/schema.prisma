@@ -192,7 +192,9 @@ model PurchaseOrder {
 
   supplier    Supplier       @relation(fields: [supplierId], references: [id], onDelete: Restrict)
   lines       PurchaseLine[]
-  receiptFile ReceiptFile?
+  // Receipt photos/screenshots linked to this order after confirmation
+  // (several files can belong to one order: multi-page paper receipts).
+  receiptFiles ReceiptFile[]
 
   @@map("purchase_orders")
 }
@@ -243,16 +245,27 @@ model PurchaseLine {
 //   // total value) * (freight + duties + other)
 // }
 
+// One uploaded receipt photo/screenshot (a paper receipt at the flower
+// market, or a Taobao order screenshot). The AI extraction flow (scan ->
+// extract -> review -> confirm) creates a draft from these; the link to a
+// PurchaseOrder is written only when the owner confirms the review, so
+// nothing enters the books from an upload alone.
 model ReceiptFile {
-  id              Int               @id @default(autoincrement())
-  storedPath      String
-  originalName    String
-  mimeType        String
-  sizeBytes       Int
-  status          ReceiptFileStatus @default(UPLOADED)
-  extractedJson   Json?
-  purchaseOrderId Int?              @unique
-  createdAt       DateTime          @default(now())
+  id           Int               @id @default(autoincrement())
+  // Web-viewable image on the uploads volume (HEIC is converted to JPEG,
+  // large photos are resized) — this is what the UI serves.
+  storedPath   String
+  // Original bytes exactly as uploaded, kept for audit (null when the
+  // original is already web-safe and stored in storedPath itself).
+  originalPath String?
+  originalName String
+  mimeType     String
+  sizeBytes    Int
+  status       ReceiptFileStatus @default(UPLOADED)
+  // Raw AI provider output, kept verbatim for audit.
+  extractedJson Json?
+  purchaseOrderId Int?
+  createdAt    DateTime          @default(now())
 
   purchaseOrder PurchaseOrder? @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
 

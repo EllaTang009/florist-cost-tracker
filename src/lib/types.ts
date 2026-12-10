@@ -68,11 +68,21 @@ export type PurchaseLineDTO = {
   };
 };
 
+export type ReceiptFileDTO = {
+  id: number;
+  storedPath: string;
+  originalName: string;
+  mimeType: string;
+  sizeBytes: number;
+  status: "UPLOADED" | "EXTRACTED" | "REVIEWED" | "FAILED";
+  purchaseOrderId: number | null;
+};
+
 export type PurchaseOrderDTO = {
   id: number;
   supplierId: number;
   orderDate: string;
-  source: "MANUAL" | "RECEIPT_SCAN" | "IMPORT";
+  source: "MANUAL" | "IMPORT" | "AI";
   currency: string;
   exchangeRateToBase: string;
   deliveryFee: string;
@@ -93,6 +103,7 @@ export type PurchaseOrderDTO = {
     defaultCurrency: string | null;
   };
   lines: PurchaseLineDTO[];
+  receiptFiles: ReceiptFileDTO[];
 };
 
 export type PurchaseOrderListDTO = Omit<PurchaseOrderDTO, "lines"> & {

@@ -58,16 +58,33 @@ npm run dev                    # http://localhost:3000
 
 `DATABASE_URL` in `.env` points at `localhost:5432` for this workflow.
 
-## Running the tests
+## Receipt scanning — photo → AI → review → confirm (Phase 3)
 
-Unit tests cover the purchase math (unit conversion, rounding, currency
-conversion) that both the live preview and the server use:
+The main way to enter purchases: photograph the paper receipt at the flower
+market (or screenshot a Taobao order) and let AI draft the order.
 
-```powershell
-npm test
-```
+1. **Upload** (`/purchases/scan`, mobile-first): take a photo with the camera
+   or pick from the gallery. JPG/PNG/WebP/HEIC (converted server-side), up to
+   10 MB per image; large photos are resized before going to the AI. Several
+   photos can be pages of one receipt or separate receipts — you choose.
+2. **Extract**: the `ReceiptExtractor` interface has two implementations —
+   `mock` (default, no API key: picks a demo scenario and returns realistic
+   data) and `openai-compatible` (sends the images + the shop's known items,
+   aliases and units, expects strict JSON, validated with zod, one retry).
+   The raw AI output is kept in `ReceiptFile.extractedJson` for audit.
+3. **Review**: receipt image on one side, editable draft on the other.
+   Supplier and item names are matched automatically (exact → alias →
+   unmatched: pick or quick-create inline, with a "remember as alias"
+   checkbox). Units like 扎/bunch normalize to BUNCH; conversion factors
+   prefill from memory or the item default. Row badges flag unmatched items,
+   missing factors, bad numbers and low AI confidence; a warning shows
+   possible duplicates (same supplier + date + total).
+4. **Confirm**: nothing is saved before this. Confirming runs the SAME
+   server-side service as manual entry (same validation, decimal-exact
+   math, factor memory) in one transaction, with source `AI` and the receipt
+   photos attached to the order.
 
-## Manual purchase orders (Phase 2)
+## Manual purchase orders (fallback)
 
 - Record orders from any supplier in USD or CNY; CNY orders are converted to
   the base currency with a per-order exchange rate (prefilled with the last
@@ -80,11 +97,38 @@ npm test
 - All amounts are recalculated server-side on save (decimal-exact); the form
   preview is the same math.
 
-## AI receipt extraction (Phase 4)
+## AI provider configuration
 
 Configured entirely via environment variables (see `.env.example`):
 
 - `AI_PROVIDER=mock` (default) — built-in demo extractor, no API key needed.
-  Used automatically whenever `AI_API_KEY` is empty.
+  Used automatically whenever `AI_API_KEY` is empty; the scan page offers
+  demo scenarios (USD paper receipt / CNY Taobao screenshot) and shows a
+  "Demo mode" badge.
 - `AI_PROVIDER=openai-compatible` — any OpenAI-compatible chat/vision API;
   set `AI_API_KEY`, `AI_BASE_URL` and `AI_MODEL` explicitly.
+
+Switching to a real provider later (in `.env`, then restart the stack):
+
+```powershell
+AI_PROVIDER=openai-compatible
+AI_API_KEY=sk-...              # required — without it demo mode is used
+AI_BASE_URL=https://api.openai.com/v1   # or any OpenAI-compatible endpoint
+AI_MODEL=gpt-4o-mini           # any vision-capable chat model
+```
+
+```powershell
+docker compose up -d --force-recreate app   # apply new env in Docker
+# or for local dev: just restart npm run dev
+```
+
+## Unit tests
+
+Unit tests cover the purchase math (unit conversion, rounding, currency
+conversion), the AI extraction schema, unit normalization, supplier/item
+matching, the duplicate check and the mock provider:
+
+```powershell
+npm test
+```
+

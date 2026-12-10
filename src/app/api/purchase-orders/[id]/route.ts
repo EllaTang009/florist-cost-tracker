@@ -16,6 +16,7 @@ export async function GET(_request: Request, ctx: Ctx) {
           include: { item: { select: { nameZh: true, nameEn: true, baseUnit: true } } },
           orderBy: { id: "asc" },
         },
+        receiptFiles: { orderBy: { id: "asc" } },
       },
     });
     if (!order) throw new ApiError(404, "NOT_FOUND");
