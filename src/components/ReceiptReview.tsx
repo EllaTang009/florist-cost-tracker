@@ -8,11 +8,12 @@ import { apiFetch, ApiClientError } from "@/lib/fetcher";
 import { errorMessage, displayName } from "@/lib/format";
 import { formatMoney, isCurrency, type Currency } from "@/lib/currency";
 import { FLOWER_PURCHASE_UNITS, SUPPLY_PURCHASE_UNITS } from "@/lib/units";
-import { computeLine, computeOrderTotals, toDecimal } from "@/lib/purchase-math";
+import { computeLine, computeOrderTotals, toDecimal, receiptTotalMismatch } from "@/lib/purchase-math";
 import {
   normalizeUnit,
   matchSupplier,
   matchItem,
+  suggestItems,
   findPossibleDuplicate,
 } from "@/lib/matching";
 import type {
@@ -37,11 +38,18 @@ export type DraftLine = {
   factor: string;
   rememberAlias: boolean;
   aliasSaved: boolean;
-  creating: boolean;
+  // new-item draft (unmatched lines) — created on confirm, in the same
+  // transaction as the order
   newNameZh: string;
   newNameEn: string;
   newCategory: "FLOWER" | "SUPPLY";
   newBaseUnit: string;
+};
+
+export type DraftNewSupplier = {
+  name: string;
+  type: "FLOWER_MARKET" | "ONLINE_STORE";
+  platform: string;
 };
 
 export type Draft = {
@@ -49,11 +57,14 @@ export type Draft = {
   images: { id: number; url: string }[];
   supplierRawName: string | null;
   supplierId: number | null;
+  // new-supplier draft (no catalog match) — created on confirm
+  newSupplier: DraftNewSupplier | null;
   orderDate: string;
   currency: string;
   rate: string;
   deliveryFee: string;
   otherFee: string;
+  receiptTotal: string | null;
   feesNote: string | null;
   note: string | null;
   lines: DraftLine[];
@@ -63,9 +74,12 @@ const input =
   "w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 focus:border-zinc-500 focus:outline-none disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100";
 const label = "block text-xs font-medium text-zinc-600 dark:text-zinc-400";
 
-// Builds the in-memory draft from an extraction: matches supplier + items,
-// normalizes units, keeps raw text, pre-fills factor from the item default
-// (the remembered factor is fetched async once the component mounts).
+// Builds the in-memory draft from an extraction: matches supplier + items
+// (exact name/alias only), normalizes units, keeps raw text, pre-fills the
+// factor from the item default. Unmatched lines pre-fill a NEW ITEM draft
+// (category/base unit guessed from the receipt's unit word); an unmatched
+// supplier pre-fills a NEW SUPPLIER draft. The remembered factor is fetched
+// async once the component mounts.
 export function draftFromExtraction(
   extraction: {
     supplierRawName?: string | null;
@@ -81,6 +95,7 @@ export function draftFromExtraction(
     }[];
     shippingFee?: number | null;
     otherFee?: number | null;
+    receiptTotal?: number | null;
     feesNote?: string | null;
     note?: string | null;
   },
@@ -91,13 +106,22 @@ export function draftFromExtraction(
   today: string,
   nextKey: () => number
 ): Draft {
+  const supplierId = extraction.supplierRawName
+    ? matchSupplier(extraction.supplierRawName, suppliers)
+    : null;
   return {
     fileIds: images.map((i) => i.id),
     images,
     supplierRawName: extraction.supplierRawName ?? null,
-    supplierId: extraction.supplierRawName
-      ? matchSupplier(extraction.supplierRawName, suppliers)
-      : null,
+    supplierId,
+    newSupplier:
+      supplierId == null && extraction.supplierRawName
+        ? {
+            name: extraction.supplierRawName,
+            type: "FLOWER_MARKET",
+            platform: "",
+          }
+        : null,
     orderDate: extraction.orderDate ?? today,
     currency:
       extraction.currency && isCurrency(extraction.currency)
@@ -106,6 +130,8 @@ export function draftFromExtraction(
     rate: "1",
     deliveryFee: extraction.shippingFee ? String(extraction.shippingFee) : "",
     otherFee: extraction.otherFee ? String(extraction.otherFee) : "",
+    receiptTotal:
+      extraction.receiptTotal != null ? String(extraction.receiptTotal) : null,
     feesNote: extraction.feesNote ?? null,
     note: extraction.note ?? null,
     lines: extraction.lines.map((l) => {
@@ -115,6 +141,22 @@ export function draftFromExtraction(
         (l.rawUnit ? normalizeUnit(l.rawUnit) : null) ??
         item?.defaultPurchaseUnit ??
         item?.baseUnit;
+      // New-item draft guess: flower-ish unit words → FLOWER/STEM; supply
+      // unit words → that unit as base; unknown → SUPPLY/PIECE. ASCII-only
+      // receipt names pre-fill the English name instead.
+      const norm = l.rawUnit ? normalizeUnit(l.rawUnit) : null;
+      const isAscii = /^[\x20-\x7e]+$/.test(l.rawItemName.trim());
+      const newNameZh = isAscii ? "" : l.rawItemName;
+      const newNameEn = isAscii ? l.rawItemName : "";
+      let newCategory: "FLOWER" | "SUPPLY" = "SUPPLY";
+      let newBaseUnit: Unit = "PIECE";
+      if (norm && (FLOWER_PURCHASE_UNITS as string[]).includes(norm)) {
+        newCategory = "FLOWER";
+        newBaseUnit = "STEM";
+      } else if (norm && (SUPPLY_PURCHASE_UNITS as string[]).includes(norm)) {
+        newCategory = "SUPPLY";
+        newBaseUnit = norm;
+      }
       return {
         key: nextKey(),
         rawItemName: l.rawItemName,
@@ -130,11 +172,10 @@ export function draftFromExtraction(
           : "",
         rememberAlias: false,
         aliasSaved: false,
-        creating: false,
-        newNameZh: "",
-        newNameEn: "",
-        newCategory: "FLOWER",
-        newBaseUnit: "",
+        newNameZh,
+        newNameEn,
+        newCategory,
+        newBaseUnit,
       };
     }),
   };
@@ -142,6 +183,7 @@ export function draftFromExtraction(
 
 type LineStatus =
   | "ok"
+  | "newItem"
   | "unmatchedItem"
   | "missingFactor"
   | "invalidNumber"
@@ -152,9 +194,11 @@ function StatusBadge({ status }: { status: LineStatus }) {
   const cls =
     status === "ok"
       ? "border-emerald-300 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-300"
-      : status === "lowConfidence"
-        ? "border-amber-300 bg-amber-50 text-amber-700 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-300"
-        : "border-red-300 bg-red-50 text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-300";
+      : status === "newItem"
+        ? "border-sky-300 bg-sky-50 text-sky-700 dark:border-sky-800 dark:bg-sky-950 dark:text-sky-300"
+        : status === "lowConfidence"
+          ? "border-amber-300 bg-amber-50 text-amber-700 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-300"
+          : "border-red-300 bg-red-50 text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-300";
   return (
     <span
       className={`inline-block rounded-full border px-2 py-0.5 text-xs font-medium ${cls}`}
@@ -282,7 +326,10 @@ export default function ReceiptReview({
       .catch(() => undefined);
   }
 
-  function onLineItemPick(draftIndex: number, line: DraftLine, item: ItemDTO) {
+  function onLineItemPick(draftIndex: number, line: DraftLine, picked: { id: number }) {
+    // suggestion candidates carry a reduced shape — hydrate from state
+    const item = items.find((i) => i.id === picked.id);
+    if (!item) return;
     const unit = line.unit || item.defaultPurchaseUnit || unitsFor(item)[0] || "";
     const doPick = () => {
       patchLine(draftIndex, line.key, {
@@ -312,42 +359,37 @@ export default function ReceiptReview({
     }
   }
 
-  async function quickCreateItem(draftIndex: number, line: DraftLine) {
-    setError(null);
-    try {
-      const created = await apiFetch<{ item: ItemDTO }>("/api/items", {
-        method: "POST",
-        body: JSON.stringify({
-          nameZh: line.newNameZh || null,
-          nameEn: line.newNameEn || null,
-          category: line.newCategory,
-          baseUnit: line.newBaseUnit,
-          isActive: true,
-        }),
-      });
-      if (line.rememberAlias && line.rawItemName) {
-        await apiFetch(`/api/items/${created.item.id}/aliases`, {
-          method: "POST",
-          body: JSON.stringify({ alias: line.rawItemName }),
-        }).catch(() => undefined);
-      }
-      const res = await apiFetch<{ items: ItemDTO[] }>("/api/items?includeInactive=1");
-      setItems(res.items);
-      const createdFull = res.items.find((i) => i.id === created.item.id) ?? created.item;
-      onLineItemPick(draftIndex, { ...line, rememberAlias: false }, createdFull);
-    } catch (err) {
-      setError(errorMessage(te, (err as ApiClientError).code));
-    }
-  }
-
-  // per-line previews + statuses (same pure math as manual entry)
+  // per-line previews + statuses (same pure math as manual entry).
+  // Unmatched lines with a valid new-item draft preview against a PSEUDO
+  // item (guessed base unit) — they become real items on confirm.
   const previews = useMemo(() => {
     if (!draft) return [];
     return draft.lines.map((l) => {
       const item = items.find((i) => i.id === l.itemId) ?? null;
       const lowConfidence = (l.confidence ?? 1) < 0.7;
-      if (!item)
-        return { ok: false as const, status: "unmatchedItem" as LineStatus, lowConfidence };
+      if (!item) {
+        const hasDraft =
+          l.itemId == null && l.newBaseUnit !== "" && (l.newNameZh !== "" || l.newNameEn !== "");
+        if (!hasDraft)
+          return { ok: false as const, status: "unmatchedItem" as LineStatus, lowConfidence };
+        const r = computeLine(
+          {
+            quantity: l.quantity,
+            purchaseUnit: l.unit as Unit,
+            conversionFactor: l.factor || null,
+            unitPrice: l.unitPrice || null,
+            lineTotal: l.lineTotal || null,
+          },
+          { baseUnit: l.newBaseUnit as Unit, exchangeRateToBase: draft.rate }
+        );
+        if (!r.ok)
+          return {
+            ok: false as const,
+            status: (r.code === "MISSING_FACTOR" ? "missingFactor" : "invalidNumber") as LineStatus,
+            lowConfidence,
+          };
+        return { ok: true as const, status: "newItem" as LineStatus, lowConfidence, line: r.line, item: null };
+      }
       const r = computeLine(
         {
           quantity: l.quantity,
@@ -391,6 +433,17 @@ export default function ReceiptReview({
     });
   }, [draft, totals, recentOrders]);
 
+  // Cross-check: the grand total printed on the receipt vs computed
+  // lines + fees (order currency). Non-blocking — a typo in a fee or a
+  // bundled discount is exactly what the owner should double-check.
+  const totalMismatch = useMemo(() => {
+    if (!draft || !totals) return null;
+    return receiptTotalMismatch(
+      draft.receiptTotal,
+      totals.subtotal.plus(totals.deliveryFee).plus(totals.otherFee)
+    );
+  }, [draft, totals]);
+
   const allValid = !!draft && draft.lines.length > 0 && previews.every((p) => p.ok);
 
   async function confirm() {
@@ -403,6 +456,14 @@ export default function ReceiptReview({
         body: JSON.stringify({
           order: {
             supplierId: draft.supplierId,
+            newSupplier:
+              draft.supplierId == null && draft.newSupplier && draft.newSupplier.name.trim()
+                ? {
+                    name: draft.newSupplier.name.trim(),
+                    type: draft.newSupplier.type,
+                    platform: draft.newSupplier.platform.trim() || null,
+                  }
+                : undefined,
             orderDate: draft.orderDate,
             currency: draft.currency,
             exchangeRateToBase: draft.currency === baseCurrency ? 1 : draft.rate,
@@ -412,6 +473,16 @@ export default function ReceiptReview({
             note: draft.note,
             lines: draft.lines.map((l) => ({
               itemId: l.itemId,
+              newItem:
+                l.itemId == null
+                  ? {
+                      nameZh: l.newNameZh.trim() || null,
+                      nameEn: l.newNameEn.trim() || null,
+                      category: l.newCategory,
+                      baseUnit: l.newBaseUnit,
+                      alias: l.rememberAlias && l.rawItemName ? l.rawItemName : null,
+                    }
+                  : undefined,
               rawItemName: l.rawItemName || null,
               rawUnit: l.rawUnit,
               quantity: l.quantity,
@@ -531,7 +602,14 @@ export default function ReceiptReview({
                 <select
                   className={input}
                   value={draft.supplierId ?? ""}
-                  onChange={(e) => patchDraft(tab, { supplierId: Number(e.target.value) || null })}
+                  onChange={(e) => {
+                    const id = Number(e.target.value) || null;
+                    patchDraft(tab, {
+                      supplierId: id,
+                      // picking an existing supplier clears the new draft
+                      newSupplier: id ? null : draft.newSupplier,
+                    });
+                  }}
                 >
                   <option value="">
                     {draft.supplierRawName ? t("supplierNoMatch") : "—"}
@@ -542,6 +620,53 @@ export default function ReceiptReview({
                     </option>
                   ))}
                 </select>
+                {draft.supplierId == null && draft.newSupplier && (
+                  <div className="mt-2 rounded-lg border border-sky-300 bg-sky-50 p-3 dark:border-sky-800 dark:bg-sky-950">
+                    <div className="flex items-center gap-2">
+                      <StatusBadge status="newItem" />
+                      <p className="text-xs font-medium text-sky-700 dark:text-sky-300">
+                        {t("newSupplierHint")}
+                      </p>
+                    </div>
+                    <div className="mt-2 grid gap-2 sm:grid-cols-3">
+                      <input
+                        className={input}
+                        placeholder={t("newSupplierName")}
+                        value={draft.newSupplier.name}
+                        onChange={(e) =>
+                          patchDraft(tab, {
+                            newSupplier: { ...draft.newSupplier!, name: e.target.value },
+                          })
+                        }
+                      />
+                      <select
+                        className={input}
+                        value={draft.newSupplier.type}
+                        onChange={(e) =>
+                          patchDraft(tab, {
+                            newSupplier: {
+                              ...draft.newSupplier!,
+                              type: e.target.value as DraftNewSupplier["type"],
+                            },
+                          })
+                        }
+                      >
+                        <option value="FLOWER_MARKET">{t("supplierType_FLOWER_MARKET")}</option>
+                        <option value="ONLINE_STORE">{t("supplierType_ONLINE_STORE")}</option>
+                      </select>
+                      <input
+                        className={input}
+                        placeholder={t("newSupplierPlatform")}
+                        value={draft.newSupplier.platform}
+                        onChange={(e) =>
+                          patchDraft(tab, {
+                            newSupplier: { ...draft.newSupplier!, platform: e.target.value },
+                          })
+                        }
+                      />
+                    </div>
+                  </div>
+                )}
               </div>
               <div>
                 <label className={label}>{tp("orderDate")} *</label>
@@ -628,6 +753,8 @@ export default function ReceiptReview({
           {draft.lines.map((l, li) => {
             const p = previews[li];
             const item = items.find((i) => i.id === l.itemId) ?? null;
+            // existing item's base unit, or the new-item draft's guessed one
+            const baseUnit = item?.baseUnit ?? (l.itemId == null ? l.newBaseUnit : "");
             return (
               <div
                 key={l.key}
@@ -670,18 +797,7 @@ export default function ReceiptReview({
                         {t("pickOrCreate")}
                       </p>
                       {(() => {
-                        const q = l.rawItemName.trim().toLowerCase();
-                        const matches =
-                          q === ""
-                            ? []
-                            : items
-                                .filter(
-                                  (i) =>
-                                    (i.nameZh ?? "").toLowerCase().includes(q) ||
-                                    (i.nameEn ?? "").toLowerCase().includes(q) ||
-                                    i.aliases.some((a) => a.aliasLower.includes(q))
-                                )
-                                .slice(0, 5);
+                        const matches = suggestItems(l.rawItemName, items, 5);
                         return (
                           <>
                             {matches.length > 0 && (
@@ -711,81 +827,57 @@ export default function ReceiptReview({
                                 {t("rememberAlias", { name: l.rawItemName })}
                               </label>
                             )}
-                            {!l.creating ? (
-                              <button
-                                type="button"
-                                onClick={() => patchLine(tab, l.key, { creating: true })}
-                                className="mt-2 rounded-lg border border-dashed border-zinc-400 px-3 py-1.5 text-xs hover:bg-zinc-100 dark:border-zinc-600 dark:hover:bg-zinc-800"
+                            {/* new-item draft: created on confirm, in the same
+                                transaction as the order */}
+                            <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                              <input
+                                className={input}
+                                placeholder={t("newItemNameZh")}
+                                value={l.newNameZh}
+                                onChange={(e) =>
+                                  patchLine(tab, l.key, { newNameZh: e.target.value })
+                                }
+                              />
+                              <input
+                                className={input}
+                                placeholder={t("newItemNameEn")}
+                                value={l.newNameEn}
+                                onChange={(e) =>
+                                  patchLine(tab, l.key, { newNameEn: e.target.value })
+                                }
+                              />
+                              <select
+                                className={input}
+                                value={l.newCategory}
+                                onChange={(e) =>
+                                  patchLine(tab, l.key, {
+                                    newCategory: e.target.value as "FLOWER" | "SUPPLY",
+                                    newBaseUnit: "",
+                                    unit: "",
+                                  })
+                                }
                               >
-                                + {t("quickCreate")}
-                              </button>
-                            ) : (
-                              <div className="mt-2 grid gap-2 sm:grid-cols-2">
-                                <input
-                                  className={input}
-                                  placeholder={t("newItemNameZh")}
-                                  value={l.newNameZh}
-                                  onChange={(e) =>
-                                    patchLine(tab, l.key, { newNameZh: e.target.value })
-                                  }
-                                />
-                                <input
-                                  className={input}
-                                  placeholder={t("newItemNameEn")}
-                                  value={l.newNameEn}
-                                  onChange={(e) =>
-                                    patchLine(tab, l.key, { newNameEn: e.target.value })
-                                  }
-                                />
-                                <select
-                                  className={input}
-                                  value={l.newCategory}
-                                  onChange={(e) =>
-                                    patchLine(tab, l.key, {
-                                      newCategory: e.target.value as "FLOWER" | "SUPPLY",
-                                      newBaseUnit: "",
-                                    })
-                                  }
-                                >
-                                  <option value="FLOWER">{t("category_FLOWER")}</option>
-                                  <option value="SUPPLY">{t("category_SUPPLY")}</option>
-                                </select>
-                                <select
-                                  className={input}
-                                  value={l.newBaseUnit}
-                                  onChange={(e) =>
-                                    patchLine(tab, l.key, { newBaseUnit: e.target.value })
-                                  }
-                                >
-                                  <option value="">{t("newItemBaseUnit")}</option>
-                                  {(l.newCategory === "FLOWER"
-                                    ? ["STEM"]
-                                    : ["SHEET", "ROLL", "METER", "BLOCK", "PIECE", "PACK", "BOX"]
-                                  ).map((u) => (
-                                    <option key={u} value={u}>
-                                      {tu(u)}
-                                    </option>
-                                  ))}
-                                </select>
-                                <div className="flex gap-2 sm:col-span-2">
-                                  <button
-                                    type="button"
-                                    disabled={!l.newBaseUnit || (!l.newNameZh && !l.newNameEn)}
-                                    onClick={() => quickCreateItem(tab, l)}
-                                    className="rounded-full bg-zinc-900 px-4 py-1.5 text-xs font-medium text-white disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900"
-                                  >
-                                    {tc("create")}
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => patchLine(tab, l.key, { creating: false })}
-                                    className="rounded-full border border-zinc-300 px-4 py-1.5 text-xs dark:border-zinc-700"
-                                  >
-                                    {tc("cancel")}
-                                  </button>
-                                </div>
-                              </div>
-                            )}
+                                <option value="FLOWER">{t("category_FLOWER")}</option>
+                                <option value="SUPPLY">{t("category_SUPPLY")}</option>
+                              </select>
+                              <select
+                                className={input}
+                                value={l.newBaseUnit}
+                                onChange={(e) =>
+                                  patchLine(tab, l.key, { newBaseUnit: e.target.value })
+                                }
+                              >
+                                <option value="">{t("newItemBaseUnit")}</option>
+                                {(l.newCategory === "FLOWER"
+                                  ? ["STEM"]
+                                  : ["SHEET", "ROLL", "METER", "BLOCK", "PIECE", "PACK", "BOX"]
+                                ).map((u) => (
+                                  <option key={u} value={u}>
+                                    {tu(u)}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
                           </>
                         );
                       })()}
@@ -811,20 +903,29 @@ export default function ReceiptReview({
                     <select
                       className={input}
                       value={l.unit}
-                      disabled={!item}
+                      disabled={!item && !l.newBaseUnit}
                       onChange={(e) => {
                         patchLine(tab, l.key, { unit: e.target.value, factor: "" });
                         if (l.itemId)
                           prefillFactor(tab, l.key, l.itemId, e.target.value);
                       }}
                     >
-                      {!item && <option value="">—</option>}
-                      {item &&
-                        unitsFor(item).map((u) => (
-                          <option key={u} value={u}>
-                            {tu(u)}
-                          </option>
-                        ))}
+                      {!item && !l.newBaseUnit && <option value="">—</option>}
+                      {item
+                        ? unitsFor(item).map((u) => (
+                            <option key={u} value={u}>
+                              {tu(u)}
+                            </option>
+                          ))
+                        : l.newBaseUnit &&
+                          (l.newCategory === "FLOWER"
+                            ? [...FLOWER_PURCHASE_UNITS]
+                            : [...SUPPLY_PURCHASE_UNITS]
+                          ).map((u) => (
+                            <option key={u} value={u}>
+                              {tu(u)}
+                            </option>
+                          ))}
                     </select>
                     {l.rawUnit && item && l.unit && l.rawUnit.trim() !== l.unit && (
                       <p className="mt-1 text-xs text-zinc-400">
@@ -834,7 +935,7 @@ export default function ReceiptReview({
                   </div>
                   <div>
                     <label className={label}>{tp("factor")}</label>
-                    {item && l.unit && l.unit !== item.baseUnit ? (
+                    {baseUnit && l.unit && l.unit !== baseUnit ? (
                       <>
                         <input
                           className={input}
@@ -849,7 +950,7 @@ export default function ReceiptReview({
                             {tp("factorHint", {
                               unit: tu(l.unit),
                               factor: l.factor,
-                              baseUnit: tu(item.baseUnit),
+                              baseUnit: tu(baseUnit),
                             })}
                           </p>
                         ) : (
@@ -890,8 +991,8 @@ export default function ReceiptReview({
                 </div>
                 {p?.ok && (
                   <p className="mt-2 text-xs text-zinc-500">
-                    {Number(p.line.baseQuantity)} {tu(item?.baseUnit ?? "")} ·{" "}
-                    {tp("lineCostPerStem", { unit: tu(item?.baseUnit ?? "") })}{" "}
+                    {Number(p.line.baseQuantity)} {tu(baseUnit)} ·{" "}
+                    {tp("lineCostPerStem", { unit: tu(baseUnit) })}{" "}
                     {formatMoney(Number(p.line.costPerBaseUnit), currency, locale)}
                     {draft.currency !== baseCurrency && (
                       <span className="ml-1">
@@ -924,6 +1025,22 @@ export default function ReceiptReview({
                   <span>{formatMoney(Number(totals.totalBase), baseCurrency as Currency, locale)}</span>
                 </div>
               </div>
+            )}
+            {totalMismatch === true && totals && (
+              <p className="mt-3 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-700 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-300">
+                {t("totalMismatch", {
+                  receipt: formatMoney(
+                    Number(draft.receiptTotal ?? 0),
+                    currency,
+                    locale
+                  ),
+                  computed: formatMoney(
+                    Number(totals.subtotal.plus(totals.deliveryFee).plus(totals.otherFee)),
+                    currency,
+                    locale
+                  ),
+                })}
+              </p>
             )}
             {duplicate && (
               <p className="mt-3 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-700 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-300">

@@ -1,10 +1,12 @@
-// Supplier/item matching (exact -> alias -> containment) and the
-// possible-duplicate check used on the review screen.
+// Supplier/item matching (exact name/alias ONLY for items — fuzzy receipt
+// text never auto-books a line; containment only powers suggestions) and
+// the possible-duplicate check used on the review screen.
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
   matchSupplier,
   matchItem,
+  suggestItems,
   findPossibleDuplicate,
 } from "../src/lib/matching.ts";
 
@@ -53,13 +55,22 @@ test("item: exact name and exact alias match", () => {
   assert.equal(matchItem("卡罗拉", items), 10);
 });
 
-test("item: receipt text containing the name/alias matches", () => {
-  assert.equal(matchItem("卡罗拉玫瑰 50cm", items), 10); // alias inside raw text
-  assert.equal(matchItem("韩式包装纸雾面款", items), 11); // name inside raw text
-  assert.equal(matchItem("Eucalyptus BUNCH", [{ id: 12, nameZh: "尤加利叶", nameEn: "Eucalyptus", aliases: [] }]), 12);
+test("item: receipt text containing the name/alias does NOT auto-match", () => {
+  // fuzzy receipt text must never be booked to a possibly-wrong item
+  assert.equal(matchItem("卡罗拉玫瑰 50cm", items), null);
+  assert.equal(matchItem("韩式包装纸雾面款", items), null);
+  assert.equal(matchItem("Eucalyptus BUNCH", [{ id: 12, nameZh: "尤加利叶", nameEn: "Eucalyptus", aliases: [] }]), null);
 });
 
-test("item: unknown item returns null (unmatched badge, quick-create)", () => {
+test("item: suggestions rank containment candidates without selecting them", () => {
+  const hits = suggestItems("卡罗拉玫瑰 50cm", items, 5);
+  assert.equal(hits[0]?.id, 10); // alias 卡罗拉 inside the raw text
+  assert.ok(suggestItems("韩式包装纸雾面款", items, 5).some((i) => i.id === 11));
+  assert.deepEqual(suggestItems("绣球", items, 5), []); // nothing contains it
+  assert.equal(suggestItems("", items, 5).length, 0);
+});
+
+test("item: unknown item returns null (unmatched → new-item draft)", () => {
   assert.equal(matchItem("绣球", items), null);
   assert.equal(matchItem("太空棉收纳袋", items), null);
   assert.equal(matchItem("", items), null);

@@ -12,7 +12,7 @@ export type { ExtractedReceipt, ExtractedLine } from "./extraction";
 // - AI_PROVIDER unset/"mock" or no AI_API_KEY → built-in mock extractor
 //   (demo scenarios, no external calls).
 // - "openai-compatible" + AI_API_KEY → any OpenAI-compatible vision API
-//   (AI_BASE_URL + AI_MODEL must be set explicitly; nothing is hard-coded).
+//   (AI_BASE_URL required; AI_MODEL defaults to gpt-4o).
 export function getExtractor(): ReceiptExtractor {
   const provider = (process.env.AI_PROVIDER ?? "mock").trim();
   const apiKey = (process.env.AI_API_KEY ?? "").trim();
@@ -20,13 +20,9 @@ export function getExtractor(): ReceiptExtractor {
     return new MockReceiptExtractor();
   }
   const baseUrl = (process.env.AI_BASE_URL ?? "").trim();
-  const model = (process.env.AI_MODEL ?? "").trim();
-  if (!baseUrl || !model) {
-    throw new ApiError(
-      500,
-      "AI_NOT_CONFIGURED",
-      { missing: !baseUrl ? "AI_BASE_URL" : "AI_MODEL" }
-    );
+  if (!baseUrl) {
+    throw new ApiError(500, "AI_NOT_CONFIGURED", { missing: "AI_BASE_URL" });
   }
+  const model = (process.env.AI_MODEL ?? "").trim() || "gpt-4o";
   return new OpenAICompatibleExtractor(baseUrl, apiKey, model);
 }

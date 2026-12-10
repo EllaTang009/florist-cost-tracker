@@ -43,11 +43,14 @@ export async function buildPrompt(): Promise<{
     "You are a bookkeeping assistant for a flower shop. You read receipts " +
     "(paper receipt photos from flower markets, or online order screenshots) " +
     "and return STRICT JSON only — no prose, no markdown fences. " +
-    "Copy names and unit words EXACTLY as written on the receipt into " +
-    "rawItemName/rawUnit. Do NOT guess conversion factors. " +
-    "currency must be a 3-letter ISO code. orderDate must be YYYY-MM-DD. " +
-    "confidence per line is 0..1 and should be honest: use low values when " +
-    "the photo is blurry, handwritten, or a field was inferred.";
+    "NEVER invent values: any field you cannot read with confidence is null. " +
+    "NEVER guess how many stems/blocks/sheets are in a bunch, box or pack " +
+    "(no conversion factors, no per-stem prices) — the owner enters those. " +
+    "Each line's confidence (0..1) should reflect its LEAST certain field " +
+    "(handwriting, blur, inferred values lower it); the review screen uses " +
+    "it to flag lines for double-checking.";
+
+  const year = new Date().getFullYear();
 
   const catalog = [
     `Known suppliers (id | name | english name):`,
@@ -66,16 +69,32 @@ export async function buildPrompt(): Promise<{
     `"currency": "USD"|"CNY"|string|null, "lines": [{"rawItemName": string, ` +
     `"rawUnit": string|null, "quantity": number|null, "unitPrice": number|null, ` +
     `"lineTotal": number|null, "confidence": number}], "shippingFee": number|null, ` +
-    `"otherFee": number|null, "feesNote": string|null, "note": string|null}\n` +
+    `"otherFee": number|null, "receiptTotal": number|null, ` +
+    `"feesNote": string|null, "note": string|null}\n` +
     `Rules:\n` +
-    `- One entry per receipt line; rawItemName/rawUnit verbatim from the receipt.\n` +
-    `- For each line give EITHER unitPrice (per rawUnit) OR lineTotal, whichever is printed; both if both are printed.\n` +
-    `- shippingFee/otherFee are order-level extra costs printed on the receipt (delivery/运费 etc.), 0-free = null if absent.\n` +
+    `- supplierRawName: the large title/header at the top of the receipt ` +
+    `(market or stall name, shop name, or online store name) — verbatim.\n` +
+    `- orderDate: normalize to YYYY-MM-DD. Handle formats like 12/9, ` +
+    `12/09/2026, 2026-12-09, 2026年12月9日, 12月9日 — month/day order follows ` +
+    `the receipt's locale. If the year is missing, assume ${year}.\n` +
+    `- One entry per receipt line. rawItemName/rawUnit EXACTLY as written ` +
+    `(Chinese, English, product+variety names, possibly handwritten — do ` +
+    `not translate, expand or clean them).\n` +
+    `- quantity and unit as written (e.g. quantity 3, rawUnit "扎"); ` +
+    `unitPrice per unit if printed; lineTotal if printed. Copy digits ` +
+    `exactly; use null for anything unreadable.\n` +
+    `- Do NOT invent conversion factors (stems per bunch, sheets per pack, ` +
+    `meters per roll) and do NOT derive per-stem prices. The raw receipt ` +
+    `numbers are all you report.\n` +
+    `- shippingFee/otherFee: order-level extra costs printed on the receipt ` +
+    `(delivery/运费/邮费 etc.), null if absent. receiptTotal: the grand ` +
+    `total printed on the receipt, null if not shown.\n` +
     `- Valid purchase units are ${[...FLOWER_PURCHASE_UNITS, ...SUPPLY_PURCHASE_UNITS].join("/")} ` +
     `(flowers: ${FLOWER_PURCHASE_UNITS.join("/")}; supplies: ${SUPPLY_PURCHASE_UNITS.join("/")}); ` +
     `receipt words like 扎/束/bunch mean BUNCH — still copy them verbatim into rawUnit.\n` +
     `- Supported currencies: ${CURRENCIES.join("/")}. Base currency: ${BASE_CURRENCY}.\n` +
-    `- Known catalog for matching (do NOT translate or normalize raw names):\n${catalog}\n` +
+    `- Known catalog for context (do NOT translate or normalize raw names; ` +
+    `do NOT force-match — an unknown item is fine):\n${catalog}\n` +
     `Return JSON only.`;
 
   return { system, user };

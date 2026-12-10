@@ -7,6 +7,7 @@ import {
   computeOrderTotals,
   needsConversion,
   toDecimal,
+  receiptTotalMismatch,
 } from "../src/lib/purchase-math.ts";
 
 const CTX_USD = { baseUnit: "STEM", exchangeRateToBase: 1 };
@@ -138,4 +139,14 @@ test("toDecimal rejects garbage but accepts numbers and strings", () => {
   assert.equal(toDecimal("abc"), null);
   assert.equal(toDecimal(null), null);
   assert.equal(toDecimal("Infinity"), null);
+});
+
+test("receipt total cross-check: null when unreadable, tolerance one cent", () => {
+  const computed = toDecimal(358);
+  assert.equal(receiptTotalMismatch(null, computed), null);
+  assert.equal(receiptTotalMismatch("", computed), null);
+  assert.equal(receiptTotalMismatch("abc", computed), null);
+  assert.equal(receiptTotalMismatch(358, computed), false);
+  assert.equal(receiptTotalMismatch(358.005, computed), false); // within a cent
+  assert.equal(receiptTotalMismatch(361, computed), true);
 });

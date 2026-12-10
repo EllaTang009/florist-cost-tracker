@@ -4,7 +4,9 @@
 export const UPLOAD_FIELD = "files"; // FormData field name the client must use
 export const MAX_UPLOAD_BYTES = 10 * 1024 * 1024; // 10 MB per image
 export const MAX_UPLOAD_FILES = 10;
-export const MAX_STORED_SIDE = 2000; // px, web-viewable stored image
+// Kept high on purpose: the AI needs to read small printed/handwritten
+// receipt text — do not downscale below ~2000px on the long side.
+export const MAX_STORED_SIDE = 2600;
 export const COMPRESS_OVER_BYTES = 1.5 * 1024 * 1024;
 
 export const ALLOWED_MIME_TYPES = [

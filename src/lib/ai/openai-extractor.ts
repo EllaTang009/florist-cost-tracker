@@ -17,13 +17,18 @@ export class OpenAICompatibleExtractor implements ReceiptExtractor {
 
   async extract(req: ExtractRequest): Promise<ExtractedReceipt> {
     const { system, user } = await buildPrompt();
-    const content: unknown[] = [{ type: "text", text: user }];
-    for (const img of req.images) {
-      content.push({
+    const content: unknown[] = [
+      { type: "text", text: user },
+      // "high" detail: the model reads small printed/handwritten receipt
+      // text tile-by-tile instead of one downscaled pass.
+      ...req.images.map((img) => ({
         type: "image_url",
-        image_url: { url: `data:${img.mimeType};base64,${img.data.toString("base64")}` },
-      });
-    }
+        image_url: {
+          url: `data:${img.mimeType};base64,${img.data.toString("base64")}`,
+          detail: "high",
+        },
+      })),
+    ];
 
     const body = {
       model: this.model,
@@ -38,30 +43,53 @@ export class OpenAICompatibleExtractor implements ReceiptExtractor {
     // One retry: vision models occasionally emit a stray fence or truncate.
     let lastError: unknown = null;
     for (let attempt = 0; attempt < 2; attempt++) {
-      const res = await fetch(`${this.baseUrl.replace(/\/$/, "")}/chat/completions`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${this.apiKey}`,
-        },
-        body: JSON.stringify(body),
-      });
-      if (!res.ok) {
-        lastError = new ApiError(502, "AI_PROVIDER_ERROR", { status: String(res.status) });
-        continue;
+      try {
+        const res = await fetch(`${this.baseUrl.replace(/\/$/, "")}/chat/completions`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${this.apiKey}`,
+          },
+          body: JSON.stringify(body),
+          // vision + high detail can take a while, but never hang forever
+          signal: AbortSignal.timeout(120_000),
+        });
+
+        if (res.status === 401 || res.status === 403) {
+          throw new ApiError(502, "AI_AUTH_FAILED", { status: String(res.status) });
+        }
+        if (res.status === 402 || res.status === 429) {
+          throw new ApiError(502, "AI_QUOTA", { status: String(res.status) });
+        }
+        if (!res.ok) {
+          throw new ApiError(502, "AI_PROVIDER_ERROR", { status: String(res.status) });
+        }
+
+        const data = (await res.json()) as {
+          choices?: { message?: { content?: string } }[];
+        };
+        const text = data.choices?.[0]?.message?.content ?? "";
+        const parsed = this.tryParse(text);
+        if (parsed === null) {
+          throw new ApiError(502, "EXTRACTION_INVALID");
+        }
+        const check = extractedReceiptSchema.safeParse(parsed);
+        if (check.success) return check.data;
+        throw new ApiError(502, "EXTRACTION_INVALID");
+      } catch (err) {
+        if (err instanceof ApiError) {
+          lastError = err;
+          // auth/quota failures will not improve on retry — surface now
+          if (err.code === "AI_AUTH_FAILED" || err.code === "AI_QUOTA") throw err;
+        } else if (err instanceof Error && (err.name === "TimeoutError" || err.name === "AbortError")) {
+          lastError = new ApiError(504, "AI_TIMEOUT");
+        } else if (err instanceof TypeError) {
+          // fetch-level failure: DNS, connect, TLS — the provider is down
+          lastError = new ApiError(502, "AI_UNREACHABLE", { reason: err.message.slice(0, 120) });
+        } else {
+          lastError = new ApiError(502, "EXTRACTION_FAILED");
+        }
       }
-      const data = (await res.json()) as {
-        choices?: { message?: { content?: string } }[];
-      };
-      const text = data.choices?.[0]?.message?.content ?? "";
-      const parsed = this.tryParse(text);
-      if (parsed === null) {
-        lastError = new ApiError(502, "EXTRACTION_INVALID");
-        continue;
-      }
-      const check = extractedReceiptSchema.safeParse(parsed);
-      if (check.success) return check.data;
-      lastError = new ApiError(502, "EXTRACTION_INVALID");
     }
     throw lastError instanceof ApiError
       ? lastError
@@ -70,10 +98,7 @@ export class OpenAICompatibleExtractor implements ReceiptExtractor {
 
   // Tolerates markdown fences and leading prose around the JSON object.
   private tryParse(text: string): unknown {
-    const cleaned = text
-      .replace(/^[\s\S]*?```(?:json)?\s*/m, (m) => (text.includes("```") ? "" : m))
-      .replace(/```[\s\S]*$/m, "");
-    for (const candidate of [cleaned, text]) {
+    for (const candidate of [text, text.replace(/^[\s\S]*?```(?:json)?\s*/, "").replace(/```[\s\S]*$/, "")]) {
       const start = candidate.indexOf("{");
       const end = candidate.lastIndexOf("}");
       if (start === -1 || end <= start) continue;

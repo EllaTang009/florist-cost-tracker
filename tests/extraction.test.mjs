@@ -63,16 +63,26 @@ test("mock provider: both scenarios pass the schema and cover the demo cases", a
   assert.equal(extractedReceiptSchema.safeParse(usd).success, true);
   assert.equal(extractedReceiptSchema.safeParse(cny).success, true);
 
-  // realistic data: an alias name, an unknown item, a bunch line with no
-  // stem count, and a shipping fee
+  // realistic data: exact catalog/alias names, an unknown item, a boxed
+  // flower line, a shipping fee and a printed receipt total
   assert.equal(usd.currency, "USD");
-  assert.ok(usd.lines.some((l) => l.rawItemName.includes("卡罗拉"))); // alias name
+  assert.ok(usd.lines.some((l) => l.rawItemName === "卡罗拉")); // exact alias
+  assert.ok(usd.lines.some((l) => l.rawItemName === "尤加利" && l.rawUnit === "箱")); // factor needed
   assert.ok(usd.lines.some((l) => l.rawItemName === "绣球")); // unknown item
-  assert.ok(usd.lines.some((l) => l.rawUnit === "扎" && l.lineTotal != null && l.unitPrice == null));
+  assert.ok(usd.lines.some((l) => l.rawUnit === "扎" && l.unitPrice != null));
   assert.equal(usd.shippingFee, 12);
+  assert.equal(usd.receiptTotal, 361);
 
   assert.equal(cny.currency, "CNY");
   assert.equal(cny.shippingFee, 8);
+  // deliberately ≠ lines+fees (229.8 + 8 = 237.8 vs printed 238): the
+  // review screen's cross-check warning has something to show
+  assert.equal(cny.receiptTotal, 238);
+  const sum = cny.lines.reduce(
+    (acc, l) => acc + (l.lineTotal ?? (l.unitPrice ?? 0) * (l.quantity ?? 0)),
+    0
+  );
+  assert.equal(sum, 229.8);
   assert.ok(cny.lines.some((l) => (l.confidence ?? 1) < 0.7)); // low-confidence line
 });
 

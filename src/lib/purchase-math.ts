@@ -18,8 +18,7 @@ const d = (v: number | string | Decimal): Decimal =>
 
 export function toDecimal(
   v: number | string | Decimal | null | undefined
-): Decimal | null {
-  if (v === null || v === undefined || v === "") return null;
+): Decimal | null {  if (v === null || v === undefined || v === "") return null;
   try {
     const n = d(v);
     return n.isFinite() ? n : null;
@@ -149,4 +148,15 @@ export function computeOrderTotals(input: OrderTotalsInput): OrderTotals {
   const otherFeeBase = round(otherFee.times(rate), SCALE_MONEY);
   const totalBase = round(subtotalBase.plus(deliveryFeeBase).plus(otherFeeBase), SCALE_MONEY);
   return { subtotal, deliveryFee, otherFee, subtotalBase, deliveryFeeBase, otherFeeBase, totalBase };
+}
+
+// Cross-check: does the total printed on the receipt match the computed
+// sum (lines + fees)? null = nothing to compare (total unreadable).
+export function receiptTotalMismatch(
+  receiptTotal: number | string | null | undefined,
+  computedTotal: Decimal
+): boolean | null {
+  const r = toDecimal(receiptTotal);
+  if (!r) return null;
+  return r.minus(computedTotal).abs().gte(0.01);
 }

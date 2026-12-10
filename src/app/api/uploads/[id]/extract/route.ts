@@ -24,11 +24,12 @@ export async function POST(request: Request, ctx: Ctx) {
     const original = await fs.readFile(row.storedPath).catch(() => {
       throw new ApiError(404, "NOT_FOUND");
     });
-    // Small payload for the provider: max 1600px on the long side.
+    // Keep the AI payload small but READABLE: never below ~2000px on the
+    // long side (receipt text), moderate JPEG quality, EXIF auto-rotate.
     const resized = await sharp(original)
       .rotate()
-      .resize({ width: 1600, height: 1600, fit: "inside", withoutEnlargement: true })
-      .jpeg({ quality: 80 })
+      .resize({ width: 2600, height: 2600, fit: "inside", withoutEnlargement: true })
+      .jpeg({ quality: 90 })
       .toBuffer()
       .catch(() => {
         throw new ApiError(415, "UNSUPPORTED_TYPE", { name: row.originalName });

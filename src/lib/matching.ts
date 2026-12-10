@@ -113,9 +113,10 @@ export type MatchableItem = {
   aliases?: { alias: string; aliasLower: string }[];
 };
 
-// Receipt text → item id: exact item name → exact alias → containment
-// (alias inside the receipt text or the reverse). null = unmatched, the
-// owner picks or quick-creates an item on the review screen.
+// Receipt text → item id: EXACT normalized matches only (item name or
+// alias). Anything fuzzy must be confirmed by a human — auto-selecting a
+// "similar" item would silently book the wrong flower. Unmatched lines get
+// a new-item draft (or an explicit suggestion pick) on the review screen.
 export function matchItem(raw: string, items: MatchableItem[]): number | null {
   const q = normalizeName(raw);
   if (!q) return null;
@@ -128,17 +129,40 @@ export function matchItem(raw: string, items: MatchableItem[]): number | null {
       if (normalizeName(a.aliasLower) === q) return it.id;
     }
   }
-  for (const it of items) {
-    const n = it.nameZh ? normalizeName(it.nameZh) : "";
-    const e = it.nameEn ? normalizeName(it.nameEn) : "";
-    if (n.length >= 2 && q.includes(n)) return it.id;
-    if (e.length >= 4 && q.includes(e)) return it.id;
-    for (const a of it.aliases ?? []) {
-      const al = normalizeName(a.aliasLower);
-      if (al.length >= 2 && (q.includes(al) || al.includes(q))) return it.id;
-    }
-  }
   return null;
+}
+
+// Fuzzy candidates for an unmatched line — NEVER auto-selected, only shown
+// as buttons the owner can pick explicitly.
+export function suggestItems(
+  raw: string,
+  items: MatchableItem[],
+  limit = 5
+): MatchableItem[] {
+  const q = normalizeName(raw);
+  if (!q || q.length < 2) return [];
+  const scored: { item: MatchableItem; score: number }[] = [];
+  for (const it of items) {
+    const names = [
+      it.nameZh ? normalizeName(it.nameZh) : "",
+      it.nameEn ? normalizeName(it.nameEn) : "",
+      ...(it.aliases ?? []).map((a) => normalizeName(a.aliasLower)),
+    ].filter(Boolean);
+    let best = 0;
+    for (const n of names) {
+      let score = 0;
+      if (n && (q.includes(n) || n.includes(q))) {
+        // containment: closer names score higher
+        score = 2 - Math.abs(n.length - q.length) / (n.length + q.length);
+      }
+      if (score > best) best = score;
+    }
+    if (best > 0) scored.push({ item: it, score: best });
+  }
+  return scored
+    .sort((a, b) => b.score - a.score)
+    .slice(0, limit)
+    .map((s) => s.item);
 }
 
 export type ExistingOrderLite = {

@@ -26,6 +26,9 @@ export const extractedReceiptSchema = z.object({
   lines: z.array(extractedLineSchema).min(1),
   shippingFee: z.coerce.number().nonnegative().nullable().optional(),
   otherFee: z.coerce.number().nonnegative().nullable().optional(),
+  // The grand total printed on the receipt (if any) — cross-checked against
+  // lines + fees on the review screen.
+  receiptTotal: z.coerce.number().nonnegative().nullable().optional(),
   feesNote: z.string().trim().nullable().optional(),
   note: z.string().trim().nullable().optional(),
 });
@@ -57,26 +60,29 @@ type Scenario = {
   currency: string;
   lines: ScenarioLine[];
   shippingFee?: number;
+  receiptTotal?: number;
   feesNote?: string;
   note?: string;
 };
 
 // Realistic, deliberately imperfect receipts: one line matches through an
-// ALIAS, one item the shop has never bought (unmatched → pick/quick-create),
-// bunch lines carry NO stem count (factor must come from memory or the
-// owner), and one line has low AI confidence (double-check badge).
+// EXACT alias, one item the shop has never bought (unmatched → new-item
+// draft), a boxed flower line with no remembered factor, and one line with
+// low AI confidence. The Taobao total is deliberately off by 0.2 so the
+// review screen's cross-check warning can be demonstrated.
 const SCENARIOS: Record<string, Scenario> = {
   "market-usd": {
     supplierRawName: "Los Angeles Flower Market — Stall 12",
     orderDate: "2026-12-08",
     currency: "USD",
     lines: [
-      { rawItemName: "卡罗拉玫瑰 50cm", rawUnit: "扎", quantity: 5, unitPrice: 32, confidence: 0.95 },
-      { rawItemName: "Eucalyptus BUNCH", rawUnit: "扎", quantity: 3, lineTotal: 45, confidence: 0.9 },
+      { rawItemName: "卡罗拉", rawUnit: "扎", quantity: 5, unitPrice: 32, confidence: 0.95 },
+      { rawItemName: "尤加利", rawUnit: "箱", quantity: 1, unitPrice: 85, confidence: 0.9 },
       { rawItemName: "绣球", rawUnit: "束", quantity: 4, unitPrice: 18, confidence: 0.86 },
       { rawItemName: "Sunflower", rawUnit: "BUNCH", quantity: 6, unitPrice: 12, confidence: 0.55 },
     ],
     shippingFee: 12,
+    receiptTotal: 361,
     feesNote: "Cash — includes $12 refrigerated delivery",
   },
   "taobao-cny": {
@@ -84,11 +90,12 @@ const SCENARIOS: Record<string, Scenario> = {
     orderDate: "2026-12-05",
     currency: "CNY",
     lines: [
-      { rawItemName: "韩式包装纸雾面款", rawUnit: "包", quantity: 4, lineTotal: 88, confidence: 0.92 },
+      { rawItemName: "韩式包装纸", rawUnit: "包", quantity: 4, lineTotal: 88, confidence: 0.92 },
       { rawItemName: "丝带", rawUnit: "卷", quantity: 5, unitPrice: 18, confidence: 0.88 },
       { rawItemName: "太空棉收纳袋", rawUnit: "个", quantity: 2, unitPrice: 25.9, confidence: 0.6 },
     ],
     shippingFee: 8,
+    receiptTotal: 238,
     feesNote: "海运费 sea freight",
     note: "Sea freight, arrives in ~20 days",
   },
@@ -115,6 +122,7 @@ export class MockReceiptExtractor {
       })),
       shippingFee: scenario.shippingFee ?? null,
       otherFee: null,
+      receiptTotal: scenario.receiptTotal ?? null,
       feesNote: scenario.feesNote ?? null,
       note: scenario.note ?? null,
     };

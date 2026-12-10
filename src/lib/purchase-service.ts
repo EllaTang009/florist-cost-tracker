@@ -35,69 +35,120 @@ async function createOrUpdateOrder(
   input: OrderInput,
   receiptFileIds?: number[]
 ) {
-  const supplier = await prisma.supplier.findUnique({
-    where: { id: input.supplierId },
-  });
-  if (!supplier) throw new ApiError(400, "VALIDATION");
-
-  const currency = isCurrency(input.currency) ? input.currency : BASE_CURRENCY;
-  const rate = resolveRate(currency, input.exchangeRateToBase);
-
-  // Load all referenced items once; every line is computed server-side —
-  // client math is never trusted.
-  const itemIds = [...new Set(input.lines.map((l) => l.itemId))];
-  const items = await prisma.item.findMany({ where: { id: { in: itemIds } } });
-  const itemById = new Map(items.map((i) => [i.id, i]));
-
-  const computed: ComputedWithItem[] = [];
-  for (const [i, line] of input.lines.entries()) {
-    const item = itemById.get(line.itemId);
-    if (!item) throw new ApiError(400, "VALIDATION");
-    if (!unitsForCategory(item.category).includes(line.purchaseUnit)) {
-      throw new ApiError(400, "UNIT_NOT_ALLOWED", {
-        item: item.nameZh ?? item.nameEn ?? String(item.id),
-        unit: line.purchaseUnit,
+  // Everything — new supplier, new items (+aliases), order, lines, factor
+  // memory, receipt links — happens in ONE transaction: a failed confirm
+  // leaves no supplier/item/order fragments behind.
+  return prisma.$transaction(async (tx) => {
+    // Resolve the supplier: existing id, or create the reviewed draft.
+    let supplierId = input.supplierId ?? null;
+    if (supplierId == null && input.newSupplier) {
+      const currency = isCurrency(input.currency) ? input.currency : BASE_CURRENCY;
+      const created = await tx.supplier.create({
+        data: {
+          name: input.newSupplier.name,
+          type: input.newSupplier.type,
+          platform: input.newSupplier.platform || null,
+          defaultCurrency: currency,
+          isActive: true,
+        },
       });
+      supplierId = created.id;
     }
-    const result = computeLine(line, { baseUnit: item.baseUnit, exchangeRateToBase: rate });
-    if (!result.ok) {
-      if (result.code === "MISSING_FACTOR") {
-        throw new ApiError(400, "MISSING_FACTOR", {
+    if (supplierId == null) throw new ApiError(400, "VALIDATION");
+
+    const supplier = await tx.supplier.findUnique({ where: { id: supplierId } });
+    if (!supplier) throw new ApiError(400, "VALIDATION");
+
+    const currency = isCurrency(input.currency) ? input.currency : BASE_CURRENCY;
+    const rate = resolveRate(currency, input.exchangeRateToBase);
+
+    // Load all referenced items once; every line is computed server-side —
+    // client math is never trusted.
+    const itemIds = [
+      ...new Set(input.lines.map((l) => l.itemId).filter((v): v is number => v != null)),
+    ];
+    const items = await tx.item.findMany({ where: { id: { in: itemIds } } });
+    const itemById = new Map(items.map((i) => [i.id, i]));
+
+    const computed: ComputedWithItem[] = [];
+    for (const [i, line] of input.lines.entries()) {
+      let item = line.itemId != null ? itemById.get(line.itemId) : undefined;
+
+      // Scan flow: unmatched line with a reviewed NEW item draft — create
+      // it (and remember the receipt name as an alias) right here.
+      if (!item && line.newItem) {
+        const draft = line.newItem;
+        const created = await tx.item.create({
+          data: {
+            nameZh: draft.nameZh,
+            nameEn: draft.nameEn || null,
+            category: draft.category,
+            baseUnit: draft.baseUnit,
+            isActive: true,
+          },
+        });
+        const alias = (draft.alias ?? line.rawItemName ?? "").trim();
+        const aliasLower = alias.toLowerCase();
+        const isDuplicateOfName =
+          aliasLower === "" ||
+          aliasLower === (created.nameZh ?? "").trim().toLowerCase() ||
+          aliasLower === (created.nameEn ?? "").trim().toLowerCase();
+        if (!isDuplicateOfName) {
+          // another item may already own this alias — skip silently
+          await tx.itemAlias
+            .create({ data: { itemId: created.id, alias, aliasLower } })
+            .catch(() => undefined);
+        }
+        item = created;
+        itemById.set(created.id, created);
+      }
+
+      if (!item) throw new ApiError(400, "VALIDATION");
+      if (!unitsForCategory(item.category).includes(line.purchaseUnit)) {
+        throw new ApiError(400, "UNIT_NOT_ALLOWED", {
           item: item.nameZh ?? item.nameEn ?? String(item.id),
           unit: line.purchaseUnit,
-          line: String(i + 1),
         });
       }
-      throw new ApiError(400, "VALIDATION");
+      const result = computeLine(line, { baseUnit: item.baseUnit, exchangeRateToBase: rate });
+      if (!result.ok) {
+        if (result.code === "MISSING_FACTOR") {
+          throw new ApiError(400, "MISSING_FACTOR", {
+            item: item.nameZh ?? item.nameEn ?? String(item.id),
+            unit: line.purchaseUnit,
+            line: String(i + 1),
+          });
+        }
+        throw new ApiError(400, "VALIDATION");
+      }
+      computed.push({
+        ...result.line,
+        rawItemName: line.rawItemName || null,
+        rawUnit: line.rawUnit || null,
+        item,
+      });
     }
-    computed.push({
-      ...result.line,
-      rawItemName: line.rawItemName || null,
-      rawUnit: line.rawUnit || null,
-      item,
+
+    const totals = computeOrderTotals({
+      lines: computed,
+      deliveryFee: input.deliveryFee,
+      otherFee: input.otherFee,
+      exchangeRateToBase: rate,
     });
-  }
 
-  const totals = computeOrderTotals({
-    lines: computed,
-    deliveryFee: input.deliveryFee,
-    otherFee: input.otherFee,
-    exchangeRateToBase: rate,
-  });
-
-  const orderData = {
-    supplierId: input.supplierId,
-    orderDate: new Date(`${input.orderDate}T12:00:00.000Z`),
-    source: input.source,
-    currency,
-    exchangeRateToBase: rate.toFixed(6),
-    deliveryFee: totals.deliveryFee.toFixed(2),
-    otherFee: totals.otherFee.toFixed(2),
-    feesNote: input.feesNote || null,
-    note: input.note || null,
-    subtotal: totals.subtotal.toFixed(2),
-    subtotalBase: totals.subtotalBase.toFixed(2),
-    deliveryFeeBase: totals.deliveryFeeBase.toFixed(2),
+    const orderData = {
+      supplierId,
+      orderDate: new Date(`${input.orderDate}T12:00:00.000Z`),
+      source: input.source,
+      currency,
+      exchangeRateToBase: rate.toFixed(6),
+      deliveryFee: totals.deliveryFee.toFixed(2),
+      otherFee: totals.otherFee.toFixed(2),
+      feesNote: input.feesNote || null,
+      note: input.note || null,
+      subtotal: totals.subtotal.toFixed(2),
+      subtotalBase: totals.subtotalBase.toFixed(2),
+      deliveryFeeBase: totals.deliveryFeeBase.toFixed(2),
     otherFeeBase: totals.otherFeeBase.toFixed(2),
     totalBase: totals.totalBase.toFixed(2),
   };
@@ -117,58 +168,54 @@ async function createOrUpdateOrder(
     costPerBaseUnitBase: c.costPerBaseUnitBase.toFixed(4),
   }));
 
-  // Persist the order + lines and update the factor memory in one transaction.
-  const order = await prisma.$transaction(async (tx) => {
-    const saved = orderId
-      ? await tx.purchaseOrder.update({
-          where: { id: orderId },
-          data: {
-            ...orderData,
-            lines: { deleteMany: {}, create: lineData },
-          },
-          include: { lines: true },
-        })
-      : await tx.purchaseOrder.create({
-          data: { ...orderData, lines: { create: lineData } },
-          include: { lines: true },
-        });
-
-    // Factor memory: remember the last-used factor per (item, supplier, unit)
-    // so the next order from the same supplier pre-fills it. Base-unit lines
-    // carry no conversion information, so they are skipped.
-    for (const c of computed) {
-      if (!needsConversion(c.purchaseUnit, c.item.baseUnit)) continue;
-      await tx.conversionFactor.upsert({
-        where: {
-          itemId_supplierId_purchaseUnit: {
-            itemId: c.item.id,
-            supplierId: input.supplierId,
-            purchaseUnit: c.purchaseUnit,
-          },
+  const saved = orderId
+    ? await tx.purchaseOrder.update({
+        where: { id: orderId },
+        data: {
+          ...orderData,
+          lines: { deleteMany: {}, create: lineData },
         },
-        update: { factor: c.conversionFactor.toFixed(4) },
-        create: {
+        include: { lines: true },
+      })
+    : await tx.purchaseOrder.create({
+        data: { ...orderData, lines: { create: lineData } },
+        include: { lines: true },
+      });
+
+  // Factor memory: remember the last-used factor per (item, supplier, unit)
+  // so the next order from the same supplier pre-fills it. Base-unit lines
+  // carry no conversion information, so they are skipped.
+  for (const c of computed) {
+    if (!needsConversion(c.purchaseUnit, c.item.baseUnit)) continue;
+    await tx.conversionFactor.upsert({
+      where: {
+        itemId_supplierId_purchaseUnit: {
           itemId: c.item.id,
-          supplierId: input.supplierId,
+          supplierId,
           purchaseUnit: c.purchaseUnit,
-          factor: c.conversionFactor.toFixed(4),
         },
-      });
-    }
+      },
+      update: { factor: c.conversionFactor.toFixed(4) },
+      create: {
+        itemId: c.item.id,
+        supplierId,
+        purchaseUnit: c.purchaseUnit,
+        factor: c.conversionFactor.toFixed(4),
+      },
+    });
+  }
 
-    // Link the scanned receipt files (scan flow) inside the same
-    // transaction — files marked REVIEWED point at the confirmed order.
-    if (receiptFileIds && receiptFileIds.length > 0) {
-      await tx.receiptFile.updateMany({
-        where: { id: { in: receiptFileIds }, purchaseOrderId: null },
-        data: { purchaseOrderId: saved.id, status: "REVIEWED" },
-      });
-    }
+  // Link the scanned receipt files (scan flow) in the same transaction —
+  // files marked REVIEWED point at the confirmed order.
+  if (receiptFileIds && receiptFileIds.length > 0) {
+    await tx.receiptFile.updateMany({
+      where: { id: { in: receiptFileIds }, purchaseOrderId: null },
+      data: { purchaseOrderId: saved.id, status: "REVIEWED" },
+    });
+  }
 
     return saved;
   });
-
-  return order;
 }
 
 export function createPurchaseOrder(input: OrderInput, receiptFileIds?: number[]) {
