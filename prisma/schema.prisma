@@ -1,6 +1,5 @@
 // Florist Cost Tracker — Prisma schema
-// Phase 0: connection setup only. The full data model (suppliers, items,
-// purchase orders, conversion factors, receipts) is added in Phase 1.
+// Phase 1: full data model.
 
 generator client {
   provider = "prisma-client-js"
@@ -13,4 +12,203 @@ generator client {
 datasource db {
   provider = "postgresql"
   url      = env("DATABASE_URL")
+}
+
+// ---------- enums ----------
+
+enum SupplierType {
+  FLOWER_MARKET
+  SUPPLY_VENDOR
+}
+
+enum ItemCategory {
+  FLOWER
+  SUPPLY
+}
+
+// Normalized purchase & base units. Bilingual labels live in the i18n message
+// files (messages/en.json, messages/zh-CN.json); receipt text is kept verbatim
+// in PurchaseLine.rawUnit. Conversion factors are remembered per normalized
+// unit, so the Chinese bundle character and 'bunch' share one factor.
+enum Unit {
+  STEM
+  BUNCH
+  BOX
+  PACK
+  SHEET
+  ROLL
+  METER
+  BLOCK
+  PIECE
+}
+
+enum PurchaseSource {
+  MANUAL
+  IMPORT
+  AI
+}
+
+enum ReceiptFileStatus {
+  UPLOADED
+  EXTRACTED
+  REVIEWED
+  FAILED
+}
+
+// ---------- catalog ----------
+
+model Supplier {
+  id        Int          @id @default(autoincrement())
+  name      String
+  nameEn    String?
+  type      SupplierType
+  phone     String?
+  notes     String?
+  isActive  Boolean      @default(true)
+  createdAt DateTime     @default(now())
+  updatedAt DateTime     @updatedAt
+
+  purchaseOrders    PurchaseOrder[]
+  conversionFactors ConversionFactor[]
+
+  @@map("suppliers")
+}
+
+model Subcategory {
+  id        Int          @id @default(autoincrement())
+  nameZh    String
+  nameEn    String?
+  category  ItemCategory @default(SUPPLY)
+  createdAt DateTime     @default(now())
+
+  items Item[]
+
+  @@unique([category, nameZh])
+  @@map("subcategories")
+}
+
+model Item {
+  id                      Int      @id @default(autoincrement())
+  // Bilingual names — at least one is required (enforced in the API layer).
+  nameZh                  String?
+  nameEn                  String?
+  category                ItemCategory
+  // Flowers are always sold/consumed by STEM; supplies pick their own base
+  // unit (sheet for wrapping paper, meter for ribbon, block for foam, ...).
+  baseUnit                Unit
+  subcategoryId           Int?
+  // Global fallback: most common purchase unit + factor for this item,
+  // used when no supplier-specific factor is remembered.
+  defaultPurchaseUnit     Unit?
+  defaultConversionFactor Decimal? @db.Decimal(10, 4)
+  notes                   String?
+  isActive                Boolean  @default(true)
+  createdAt               DateTime @default(now())
+  updatedAt               DateTime @updatedAt
+
+  subcategory       Subcategory?       @relation(fields: [subcategoryId], references: [id])
+  aliases           ItemAlias[]
+  purchaseLines     PurchaseLine[]
+  conversionFactors ConversionFactor[]
+
+  @@map("items")
+}
+
+// Different markets call the same flower different names. Aliases are
+// globally unique (case-insensitive, trimmed) so receipt text can be
+// auto-matched to exactly one item.
+model ItemAlias {
+  id         Int      @id @default(autoincrement())
+  itemId     Int
+  alias      String
+  // alias.trim().toLowerCase() — unique across all items.
+  aliasLower String   @unique
+  createdAt  DateTime @default(now())
+
+  item Item @relation(fields: [itemId], references: [id], onDelete: Cascade)
+
+  @@map("item_aliases")
+}
+
+// Last-used conversion factor per item + supplier + normalized unit, e.g.
+// red roses: 20 stems per BUNCH at Lingnan, 10 per BUNCH at Baiyun.
+model ConversionFactor {
+  id           Int      @id @default(autoincrement())
+  itemId       Int
+  supplierId   Int
+  purchaseUnit Unit
+  factor       Decimal  @db.Decimal(10, 4)
+  updatedAt    DateTime @updatedAt
+
+  item     Item     @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  supplier Supplier @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+
+  @@unique([itemId, supplierId, purchaseUnit])
+  @@map("conversion_factors")
+}
+
+// ---------- purchases ----------
+
+model PurchaseOrder {
+  id          Int            @id @default(autoincrement())
+  supplierId  Int
+  // Date-only (UTC midnight): monthly grouping never shifts by time zone.
+  orderDate   DateTime       @db.Date
+  source      PurchaseSource @default(MANUAL)
+  // Order-level extra costs (delivery, etc.) — reported as a separate
+  // 'Fees' bucket, never mixed into per-item cost per stem.
+  deliveryFee Decimal        @default(0) @db.Decimal(12, 2)
+  otherFee    Decimal        @default(0) @db.Decimal(12, 2)
+  feesNote    String?
+  note        String?
+  // Sum of line totals, maintained by the API layer on write.
+  subtotal    Decimal        @default(0) @db.Decimal(12, 2)
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+
+  supplier    Supplier       @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  lines       PurchaseLine[]
+  receiptFile ReceiptFile?
+
+  @@map("purchase_orders")
+}
+
+// quantity x conversionFactor = baseQuantity (e.g. 3 BUNCH x 20 = 60 STEM).
+// Price input: EITHER unitPrice (per purchase unit) OR lineTotal; the server
+// computes the other. costPerBaseUnit = lineTotal / baseQuantity.
+model PurchaseLine {
+  id               Int      @id @default(autoincrement())
+  orderId          Int
+  itemId           Int
+  // Original receipt text, kept for audit.
+  rawItemName      String?
+  rawUnit          String?
+  quantity         Decimal  @db.Decimal(12, 3)
+  purchaseUnit     Unit
+  conversionFactor Decimal? @db.Decimal(10, 4)
+  baseQuantity     Decimal? @db.Decimal(12, 3)
+  unitPrice        Decimal? @db.Decimal(12, 4)
+  lineTotal        Decimal  @default(0) @db.Decimal(12, 2)
+  costPerBaseUnit  Decimal? @db.Decimal(12, 4)
+
+  order PurchaseOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  item  Item          @relation(fields: [itemId], references: [id], onDelete: Restrict)
+
+  @@map("purchase_lines")
+}
+
+model ReceiptFile {
+  id              Int               @id @default(autoincrement())
+  storedPath      String
+  originalName    String
+  mimeType        String
+  sizeBytes       Int
+  status          ReceiptFileStatus @default(UPLOADED)
+  extractedJson   Json?
+  purchaseOrderId Int?              @unique
+  createdAt       DateTime          @default(now())
+
+  purchaseOrder PurchaseOrder? @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
+
+  @@map("receipt_files")
 }

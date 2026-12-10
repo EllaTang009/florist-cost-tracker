@@ -1,0 +1,225 @@
+"use client";
+
+import { useLocale, useTranslations } from "next-intl";
+import Link from "next/link";
+import { useEffect, useState } from "react";
+import { apiFetch, ApiClientError } from "@/lib/fetcher";
+import { displayName, errorMessage } from "@/lib/format";
+import type { ItemDTO, SubcategoryDTO } from "@/lib/types";
+
+export default function ItemsBrowser() {
+  const t = useTranslations("items");
+  const ti = useTranslations("items");
+  const tc = useTranslations("common");
+  const te = useTranslations();
+  const locale = useLocale();
+
+  const [items, setItems] = useState<ItemDTO[]>([]);
+  const [subcategories, setSubcategories] = useState<SubcategoryDTO[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [reloadKey, setReloadKey] = useState(0);
+  const [error, setError] = useState<string | null>(null);
+  const [q, setQ] = useState("");
+  const [category, setCategory] = useState("");
+  const [subcategoryId, setSubcategoryId] = useState("");
+  const [showInactive, setShowInactive] = useState(false);
+
+  useEffect(() => {
+    const search = new URLSearchParams();
+    if (q) search.set("q", q);
+    if (category) search.set("category", category);
+    if (subcategoryId) search.set("subcategoryId", subcategoryId);
+    if (showInactive) search.set("includeInactive", "1");
+    apiFetch<{ items: ItemDTO[] }>(`/api/items?${search}`)
+      .then((data) => {
+        setItems(data.items);
+        setError(null);
+      })
+      .catch((err) => setError(errorMessage(te, (err as ApiClientError).code)))
+      .finally(() => setLoading(false));
+  }, [q, category, subcategoryId, showInactive, te, reloadKey]);
+
+  useEffect(() => {
+    apiFetch<{ subcategories: SubcategoryDTO[] }>("/api/subcategories")
+      .then((d) => setSubcategories(d.subcategories))
+      .catch(() => undefined);
+  }, []);
+
+  async function toggleActive(item: ItemDTO) {
+    setError(null);
+    try {
+      await apiFetch(`/api/items/${item.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ isActive: !item.isActive }),
+      });
+      setError(item.isActive ? t("deactivated") : t("activated"));
+      setReloadKey((k) => k + 1);
+    } catch (err) {
+      setError(errorMessage(te, (err as ApiClientError).code));
+    }
+  }
+
+  const filteredSubcats = subcategories.filter(
+    (s) => !category || s.category === category
+  );
+
+  return (
+    <div className="mt-6">
+      <div className="flex flex-wrap items-center gap-3">
+        <input
+          type="search"
+          placeholder={t("searchPlaceholder")}
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          className="w-56 rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+        />
+        <select
+          value={category}
+          onChange={(e) => {
+            setCategory(e.target.value);
+            setSubcategoryId("");
+          }}
+          className="rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+        >
+          <option value="">{t("allCategories")}</option>
+          <option value="FLOWER">{ti("category_FLOWER")}</option>
+          <option value="SUPPLY">{ti("category_SUPPLY")}</option>
+        </select>
+        <select
+          value={subcategoryId}
+          onChange={(e) => setSubcategoryId(e.target.value)}
+          className="rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+        >
+          <option value="">{t("allSubcategories")}</option>
+          {filteredSubcats.map((s) => (
+            <option key={s.id} value={s.id}>
+              {displayName(locale, s)}
+            </option>
+          ))}
+        </select>
+        <label className="flex items-center gap-2 text-sm text-zinc-700 dark:text-zinc-300">
+          <input
+            type="checkbox"
+            checked={showInactive}
+            onChange={(e) => setShowInactive(e.target.checked)}
+            className="h-4 w-4"
+          />
+          {t("showInactive")}
+        </label>
+        <div className="ml-auto flex gap-3">
+          <Link
+            href="/subcategories"
+            className="rounded-full border border-zinc-300 px-4 py-2 text-sm text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800"
+          >
+            {t("manageSubcategories")}
+          </Link>
+          <Link
+            href="/items/new"
+            className="rounded-full bg-zinc-900 px-4 py-2 text-sm font-medium text-white hover:bg-zinc-700 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-300"
+          >
+            {t("new")}
+          </Link>
+        </div>
+      </div>
+
+      {error && (
+        <p className="mt-4 rounded-lg border border-red-300 bg-red-50 px-4 py-2 text-sm text-red-700 dark:border-red-900 dark:bg-red-950 dark:text-red-300">
+          {error}
+        </p>
+      )}
+
+      <div className="mt-4 overflow-x-auto rounded-xl border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-950">
+        <table className="w-full text-left text-sm">
+          <thead className="border-b border-zinc-200 text-xs uppercase tracking-wide text-zinc-500 dark:border-zinc-800 dark:text-zinc-400">
+            <tr>
+              <th className="px-4 py-3">{t("nameZh")}</th>
+              <th className="px-4 py-3">{t("nameEn")}</th>
+              <th className="px-4 py-3">{t("category")}</th>
+              <th className="px-4 py-3">{t("subcategory")}</th>
+              <th className="px-4 py-3">{t("baseUnit")}</th>
+              <th className="px-4 py-3">{t("aliases")}</th>
+              <th className="px-4 py-3">{t("status")}</th>
+              <th className="px-4 py-3">{tc("actions")}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {!loading && items.length === 0 && (
+              <tr>
+                <td colSpan={8} className="px-4 py-8 text-center text-zinc-500">
+                  {!q && !category && !subcategoryId ? t("empty") : t("noResults")}
+                </td>
+              </tr>
+            )}
+            {loading && (
+              <tr>
+                <td colSpan={8} className="px-4 py-8 text-center text-zinc-500">
+                  {tc("loading")}
+                </td>
+              </tr>
+            )}
+            {items.map((item) => (
+              <tr
+                key={item.id}
+                className={
+                  item.isActive
+                    ? "border-b border-zinc-100 last:border-0 dark:border-zinc-900"
+                    : "border-b border-zinc-100 text-zinc-400 last:border-0 dark:border-zinc-900 dark:text-zinc-500"
+                }
+              >
+                <td className="px-4 py-3 font-medium">
+                  <Link href={`/items/${item.id}/edit`} className="hover:underline">
+                    {item.nameZh ?? "—"}
+                  </Link>
+                </td>
+                <td className="px-4 py-3">{item.nameEn ?? "—"}</td>
+                <td className="px-4 py-3">{ti(`category_${item.category}`)}</td>
+                <td className="px-4 py-3">
+                  {item.subcategory ? displayName(locale, item.subcategory) : "—"}
+                </td>
+                <td className="px-4 py-3">{tc(`units.${item.baseUnit}` as never)}</td>
+                <td className="max-w-56 px-4 py-3">
+                  <div className="flex flex-wrap gap-1">
+                    {item.aliases.slice(0, 3).map((a) => (
+                      <span
+                        key={a.id}
+                        className="rounded-full bg-zinc-100 px-2 py-0.5 text-xs text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300"
+                      >
+                        {a.alias}
+                      </span>
+                    ))}
+                    {item.aliases.length > 3 && (
+                      <span className="text-xs text-zinc-400">
+                        +{item.aliases.length - 3}
+                      </span>
+                    )}
+                    {item.aliases.length === 0 && "—"}
+                  </div>
+                </td>
+                <td className="px-4 py-3">
+                  {item.isActive ? tc("active") : tc("inactive")}
+                </td>
+                <td className="px-4 py-3">
+                  <div className="flex gap-2">
+                    <Link
+                      href={`/items/${item.id}/edit`}
+                      className="rounded-lg border border-zinc-300 px-3 py-1 text-xs hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800"
+                    >
+                      {tc("edit")}
+                    </Link>
+                    <button
+                      type="button"
+                      onClick={() => toggleActive(item)}
+                      className="rounded-lg border border-zinc-300 px-3 py-1 text-xs hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800"
+                    >
+                      {item.isActive ? tc("deactivate") : tc("activate")}
+                    </button>
+                  </div>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
