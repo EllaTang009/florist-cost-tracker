@@ -172,6 +172,8 @@
     "groupSame": "Same receipt (multi-page) — one draft",
     "groupSeparate": "Separate receipts — one draft each",
     "extractNow": "Extract with AI",
+    "uploading": "Uploading…",
+    "uploadFailed": "Upload failed — please try again or pick a different photo.",
     "extractingN": "Extracting photo {n} of {total}…",
     "filesSelected": "{n} photo(s) ready",
     "manualInstead": "Enter manually instead",

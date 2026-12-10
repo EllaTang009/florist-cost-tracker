@@ -172,6 +172,8 @@
     "groupSame": "同一张小票（多页）——合成一张草稿",
     "groupSeparate": "多张小票——各自生成草稿",
     "extractNow": "AI 识别",
+    "uploading": "正在上传…",
+    "uploadFailed": "上传失败——请重试或换一张照片。",
     "extractingN": "正在识别第 {n}/{total} 张…",
     "filesSelected": "已选 {n} 张照片",
     "manualInstead": "改为手动录入",

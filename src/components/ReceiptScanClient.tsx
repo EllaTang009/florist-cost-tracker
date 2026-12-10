@@ -68,7 +68,15 @@ export default function ReceiptScanClient({
       });
       setFiles((prev) => [...prev, ...res.files]);
     } catch (err) {
-      setError(errorMessage(te, (err as ApiClientError).code, (err as ApiClientError).params));
+      // Upload errors have no form fields to highlight — show the real
+      // reason (size/type/no-file/server), never a generic field message.
+      const e = err as ApiClientError;
+      const detail = e.fields ? ` (${Object.values(e.fields)[0]})` : "";
+      if (e.code === "VALIDATION") {
+        setError(t("uploadFailed") + detail);
+      } else {
+        setError(errorMessage(te, e.code, e.params) + detail);
+      }
     } finally {
       setUploading(false);
     }
@@ -343,7 +351,9 @@ export default function ReceiptScanClient({
           {extracting ? tc("loading") : t("extractNow")}
         </button>
         <span className="text-sm text-zinc-500">
-          {progress || (files.length > 0 ? t("filesSelected", { n: files.length }) : "")}
+          {uploading
+            ? t("uploading")
+            : progress || (files.length > 0 ? t("filesSelected", { n: files.length }) : "")}
         </span>
       </div>
     </div>
