@@ -297,9 +297,10 @@ export default function ReceiptReview({
           order: {
             supplierId: draft.supplierId,
             newSupplier:
-              draft.supplierId == null && draft.newSupplier && draft.newSupplier.name.trim()
+              draft.supplierId == null && draft.newSupplier
                 ? {
-                    name: draft.newSupplier.name.trim(),
+                    name: draft.newSupplier.name.trim() || null,
+                    nameEn: draft.newSupplier.nameEn.trim() || null,
                     type: draft.newSupplier.type,
                     platform: draft.newSupplier.platform.trim() || null,
                   }
@@ -486,7 +487,7 @@ export default function ReceiptReview({
                         {t("newSupplierHint")}
                       </p>
                     </div>
-                    <div className="mt-2 grid gap-2 sm:grid-cols-3">
+                    <div className="mt-2 grid gap-2 sm:grid-cols-2">
                       <input
                         className={input}
                         placeholder={t("newSupplierName")}
@@ -494,6 +495,16 @@ export default function ReceiptReview({
                         onChange={(e) =>
                           patchDraft(tab, {
                             newSupplier: { ...draft.newSupplier!, name: e.target.value },
+                          })
+                        }
+                      />
+                      <input
+                        className={input}
+                        placeholder={t("newSupplierNameEn")}
+                        value={draft.newSupplier.nameEn}
+                        onChange={(e) =>
+                          patchDraft(tab, {
+                            newSupplier: { ...draft.newSupplier!, nameEn: e.target.value },
                           })
                         }
                       />

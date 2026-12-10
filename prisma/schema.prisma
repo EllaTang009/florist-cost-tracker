@@ -67,8 +67,11 @@ enum ReceiptFileStatus {
 // ---------- catalog ----------
 
 model Supplier {
-  id       Int          @id @default(autoincrement())
-  name     String
+  id Int          @id @default(autoincrement())
+  // Primary name — Chinese for local vendors. Nullable: receipts from US
+  // wholesalers only carry an English name, which lands in nameEn. At least
+  // one of the two names is required (enforced in validation).
+  name     String?
   nameEn   String?
   type     SupplierType
   // Platform for online stores, e.g. "Taobao" (optional).

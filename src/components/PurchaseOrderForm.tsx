@@ -64,6 +64,7 @@ export default function PurchaseOrderForm({
 
   const [supplierId, setSupplierId] = useState("");
   const [orderDate, setOrderDate] = useState(localToday());
+  const [invoiceNumber, setInvoiceNumber] = useState("");
   const [currency, setCurrency] = useState<string>(baseCurrency);
   const [rate, setRate] = useState("1");
   const [deliveryFee, setDeliveryFee] = useState("");
@@ -92,6 +93,7 @@ export default function PurchaseOrderForm({
           const order = o.order;
           setSupplierId(String(order.supplierId));
           setOrderDate(order.orderDate);
+          setInvoiceNumber(order.invoiceNumber ?? "");
           setCurrency(order.currency);
           setRate(Number(order.exchangeRateToBase).toFixed(6).replace(/0+$/, "").replace(/\.$/, ""));
           setDeliveryFee(Number(order.deliveryFee) === 0 ? "" : String(Number(order.deliveryFee)));
@@ -241,6 +243,7 @@ export default function PurchaseOrderForm({
       const payload = {
         supplierId: Number(supplierId),
         orderDate,
+        invoiceNumber: invoiceNumber.trim() || null,
         currency,
         exchangeRateToBase: isBase ? 1 : rate,
         deliveryFee: deliveryFee || 0,
@@ -280,7 +283,7 @@ export default function PurchaseOrderForm({
     <form onSubmit={submit} className="mt-6 space-y-6">
       {/* order header */}
       <div className="rounded-xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-950">
-        <div className="grid gap-4 sm:grid-cols-3">
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <div>
             <label className={label}>{ts("title")} *</label>
             <select className={input} value={supplierId} required onChange={(e) => onSupplierChange(e.target.value)}>
@@ -295,6 +298,15 @@ export default function PurchaseOrderForm({
           <div>
             <label className={label}>{t("orderDate")} *</label>
             <input type="date" className={input} value={orderDate} required onChange={(e) => setOrderDate(e.target.value)} />
+          </div>
+          <div>
+            <label className={label}>{t("invoiceNumber")}</label>
+            <input
+              className={input}
+              value={invoiceNumber}
+              placeholder="—"
+              onChange={(e) => setInvoiceNumber(e.target.value)}
+            />
           </div>
           <div>
             <label className={label}>{t("currency")}</label>

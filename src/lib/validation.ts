@@ -23,8 +23,11 @@ export const supplierTypeSchema = z.enum([
   "ONLINE_STORE",
 ]);
 
-export const supplierCreateSchema = z.object({
-  name: z.string().trim().min(1),
+// Suppliers get a primary (Chinese) name plus an optional English name.
+// The primary name is nullable: receipts from US wholesalers only carry an
+// English name. At least ONE of the two is required.
+const supplierCreateBase = z.object({
+  name: z.string().trim().nullable().optional(),
   nameEn: z.string().trim().nullable().optional(),
   type: supplierTypeSchema,
   platform: z.string().trim().nullable().optional(),
@@ -33,7 +36,12 @@ export const supplierCreateSchema = z.object({
   notes: z.string().trim().nullable().optional(),
 });
 
-export const supplierUpdateSchema = supplierCreateSchema.partial().extend({
+export const supplierCreateSchema = supplierCreateBase.refine(
+  (s) => (s.name && s.name.trim()) || (s.nameEn && s.nameEn.trim()),
+  { message: "name or nameEn required" }
+);
+
+export const supplierUpdateSchema = supplierCreateBase.partial().extend({
   isActive: z.boolean().optional(),
 });
 
@@ -99,11 +107,18 @@ export const newItemInputSchema = z
     message: "nameZh or nameEn required",
   });
 
-export const newSupplierInputSchema = z.object({
-  name: z.string().trim().min(1),
-  type: supplierTypeSchema.default("FLOWER_MARKET"),
-  platform: z.string().trim().nullable().optional(),
-});
+// Scan flow new-supplier draft: CJK names land in `name`, ASCII receipt
+// names (UNITED WHOLESALE FLOWERS) in `nameEn` — one of them is required.
+export const newSupplierInputSchema = z
+  .object({
+    name: z.string().trim().nullable().optional(),
+    nameEn: z.string().trim().nullable().optional(),
+    type: supplierTypeSchema.default("FLOWER_MARKET"),
+    platform: z.string().trim().nullable().optional(),
+  })
+  .refine((s) => (s.name && s.name.trim()) || (s.nameEn && s.nameEn.trim()), {
+    message: "name or nameEn required",
+  });
 
 export const purchaseLineInputSchema = z
   .object({

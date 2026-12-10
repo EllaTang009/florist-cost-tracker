@@ -46,7 +46,10 @@ async function createOrUpdateOrder(
       const currency = isCurrency(input.currency) ? input.currency : BASE_CURRENCY;
       const created = await tx.supplier.create({
         data: {
-          name: input.newSupplier.name,
+          // CJK receipt names land in the primary (Chinese) field, ASCII
+          // ones in nameEn — decided by the review draft, both optional.
+          name: input.newSupplier.name || null,
+          nameEn: input.newSupplier.nameEn || null,
           type: input.newSupplier.type,
           platform: input.newSupplier.platform || null,
           defaultCurrency: currency,
@@ -154,9 +157,7 @@ async function createOrUpdateOrder(
 
     const orderData = {
       supplierId,
-      invoiceNumber: input.invoiceNumber || null,
       orderDate: new Date(`${input.orderDate}T12:00:00.000Z`),
-      source: input.source,
       currency,
       exchangeRateToBase: rate.toFixed(6),
       deliveryFee: totals.deliveryFee.toFixed(2),
@@ -169,6 +170,22 @@ async function createOrUpdateOrder(
     otherFeeBase: totals.otherFeeBase.toFixed(2),
     totalBase: totals.totalBase.toFixed(2),
   };
+
+  // Edit (orderId set) must NOT touch the scan provenance: source stays
+  // what it was, the invoice number survives unless the payload carries a
+  // new one, and receipt links are only ever set by the confirm flow.
+  const writeData = orderId
+    ? {
+        ...orderData,
+        ...(input.invoiceNumber !== undefined
+          ? { invoiceNumber: input.invoiceNumber || null }
+          : {}),
+      }
+    : {
+        ...orderData,
+        invoiceNumber: input.invoiceNumber || null,
+        source: input.source,
+      };
 
   const lineData = computed.map((c, i) => ({
     itemId: c.item.id,
@@ -191,13 +208,13 @@ async function createOrUpdateOrder(
     ? await tx.purchaseOrder.update({
         where: { id: orderId },
         data: {
-          ...orderData,
+          ...writeData,
           lines: { deleteMany: {}, create: lineData },
         },
         include: { lines: true },
       })
     : await tx.purchaseOrder.create({
-        data: { ...orderData, lines: { create: lineData } },
+        data: { ...writeData, lines: { create: lineData } },
         include: { lines: true },
       });
 

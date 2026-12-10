@@ -3,14 +3,25 @@ import { Prisma } from "@prisma/client";
 // API routes throw ApiError to short-circuit with a machine-readable code;
 // the UI maps the code to a message in the current language. `fields`
 // carries per-field detail for validation failures.
+// (No parameter properties — node --test strip-types cannot parse them,
+// and this module is in the import chain of the service tests.)
 export class ApiError extends Error {
+  status: number;
+  code: string;
+  params?: Record<string, string>;
+  fields?: Record<string, string>;
+
   constructor(
-    public status: number,
-    public code: string,
-    public params?: Record<string, string>,
-    public fields?: Record<string, string>
+    status: number,
+    code: string,
+    params?: Record<string, string>,
+    fields?: Record<string, string>
   ) {
     super(code);
+    this.status = status;
+    this.code = code;
+    this.params = params;
+    this.fields = fields;
   }
 }
 

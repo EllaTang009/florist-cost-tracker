@@ -5,6 +5,8 @@ import assert from "node:assert/strict";
 import {
   itemCreateSchema,
   newItemInputSchema,
+  newSupplierInputSchema,
+  supplierCreateSchema,
   purchaseOrderInputSchema,
 } from "../src/lib/validation.ts";
 
@@ -121,4 +123,34 @@ test("order: whole factor 20 passes; METER-based new item keeps decimals", () =>
   meter.lines[0].newItem = { nameEn: "Satin Ribbon", category: "SUPPLY", baseUnit: "METER" };
   meter.lines[0].conversionFactor = 22.86;
   assert.equal(purchaseOrderInputSchema.safeParse(meter).success, true);
+});
+
+test("supplier: one name (Chinese or English) is enough", () => {
+  assert.equal(
+    supplierCreateSchema.safeParse({ name: "深圳玫瑰园", type: "FLOWER_MARKET" }).success,
+    true
+  );
+  assert.equal(
+    supplierCreateSchema.safeParse({ name: null, nameEn: "UNITED WHOLESALE FLOWERS", type: "FLOWER_MARKET" })
+      .success,
+    true
+  );
+  assert.equal(supplierCreateSchema.safeParse({ name: null, type: "FLOWER_MARKET" }).success, false);
+  assert.equal(supplierCreateSchema.safeParse({ name: "  ", type: "FLOWER_MARKET" }).success, false);
+});
+
+test("scan new-supplier draft: ASCII name in nameEn alone passes", () => {
+  assert.equal(
+    newSupplierInputSchema.safeParse({
+      name: null,
+      nameEn: "UNITED WHOLESALE FLOWERS",
+      type: "FLOWER_MARKET",
+      platform: null,
+    }).success,
+    true
+  );
+  assert.equal(
+    newSupplierInputSchema.safeParse({ name: null, nameEn: null, type: "FLOWER_MARKET" }).success,
+    false
+  );
 });

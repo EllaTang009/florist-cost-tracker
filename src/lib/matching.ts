@@ -81,7 +81,8 @@ export function normalizeUnit(raw: string): Unit | null {
 
 export type MatchableSupplier = {
   id: number;
-  name: string;
+  // nullable — US wholesale receipts only carry an English name
+  name: string | null;
   nameEn?: string | null;
 };
 
@@ -94,11 +95,11 @@ export function matchSupplier(
   const q = normalizeName(raw);
   if (!q) return null;
   for (const s of suppliers) {
-    if (normalizeName(s.name) === q) return s.id;
+    if (s.name && normalizeName(s.name) === q) return s.id;
     if (s.nameEn && normalizeName(s.nameEn) === q) return s.id;
   }
   for (const s of suppliers) {
-    const n = normalizeName(s.name);
+    const n = s.name ? normalizeName(s.name) : "";
     const e = s.nameEn ? normalizeName(s.nameEn) : "";
     if (n.length >= 4 && (q.includes(n) || n.includes(q))) return s.id;
     if (e.length >= 4 && (q.includes(e) || e.includes(q))) return s.id;

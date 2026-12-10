@@ -2,7 +2,8 @@ export type CurrencyCode = "USD" | "CNY";
 
 export type SupplierDTO = {
   id: number;
-  name: string;
+  // nullable: US wholesale receipts only carry an English name
+  name: string | null;
   nameEn: string | null;
   type: "FLOWER_MARKET" | "SUPPLY_VENDOR" | "ONLINE_STORE";
   platform: string | null;

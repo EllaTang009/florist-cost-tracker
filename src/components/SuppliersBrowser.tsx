@@ -152,7 +152,7 @@ export default function SuppliersBrowser() {
                 }
               >
                 <td className="px-4 py-3 font-medium">
-                  {s.name}
+                  {s.name ?? "—"}
                   {!hasZhText(s.name) && (
                     <span className="ml-2 inline-block rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-xs font-normal text-amber-700 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-300">
                       {t("noZhName")}
@@ -222,7 +222,7 @@ function SupplierForm({
     setSaving(true);
     try {
       const body = JSON.stringify({
-        name: form.name,
+        name: form.name || null,
         nameEn: form.nameEn || null,
         type: form.type,
         platform: form.type === "ONLINE_STORE" ? form.platform || null : null,
@@ -255,13 +255,13 @@ function SupplierForm({
       </h2>
       <div className="mt-4 grid gap-4 sm:grid-cols-2">
         <div>
-          <label className={label}>{t("name")} *</label>
+          <label className={label}>{t("name")}</label>
           <input
             className={input}
             value={form.name}
-            required
             onChange={(e) => setForm({ ...form, name: e.target.value })}
           />
+          <p className="mt-1 text-xs text-zinc-400">{t("nameHint")}</p>
         </div>
         <div>
           <label className={label}>{t("nameEn")}</label>
@@ -327,7 +327,7 @@ function SupplierForm({
       <div className="mt-4 flex gap-3">
         <button
           type="submit"
-          disabled={saving}
+          disabled={saving || (!form.name.trim() && !form.nameEn.trim())}
           className="rounded-full bg-zinc-900 px-5 py-2 text-sm font-medium text-white hover:bg-zinc-700 disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-300"
         >
           {tc("save")}

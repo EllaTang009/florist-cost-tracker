@@ -5,6 +5,7 @@ import Decimal from "decimal.js";
 // explicit .ts extensions — this module is also exercised by node --test,
 // which cannot resolve the "@/" alias or extensionless relative imports
 import { isCurrency } from "./currency.ts";
+import { hasZhText } from "./format.ts";
 import { FLOWER_PURCHASE_UNITS, SUPPLY_PURCHASE_UNITS } from "./units.ts";
 import { receiptTotalMismatch } from "./purchase-math.ts";
 import { normalizeUnit, matchSupplier, matchItem, isFlowerName } from "./matching.ts";
@@ -36,7 +37,10 @@ export type DraftLine = {
 };
 
 export type DraftNewSupplier = {
+  // CJK names land in the primary (Chinese) field, ASCII receipt names
+  // ("UNITED WHOLESALE FLOWERS") in nameEn — exactly one is pre-filled.
   name: string;
+  nameEn: string;
   type: "FLOWER_MARKET" | "ONLINE_STORE";
   platform: string;
 };
@@ -88,7 +92,7 @@ export type ExtractionInput = {
 
 type SupplierLike = {
   id: number;
-  name: string;
+  name: string | null;
   nameEn?: string | null;
   type: string;
 };
@@ -134,7 +138,9 @@ export function draftFromExtraction(
     newSupplier:
       supplierId == null && extraction.supplierRawName
         ? {
-            name: extraction.supplierRawName,
+            // no CJK characters → English field, Chinese stays empty
+            name: hasZhText(extraction.supplierRawName) ? extraction.supplierRawName.trim() : "",
+            nameEn: hasZhText(extraction.supplierRawName) ? "" : extraction.supplierRawName.trim(),
             type: "FLOWER_MARKET",
             platform: "",
           }
@@ -190,11 +196,14 @@ export function draftFromExtraction(
         item?.baseUnit ??
         (newCategory === "FLOWER" ? "BUNCH" : "");
 
-      // new-item name prefill includes the attribute ("Rose Pink 50cm")
+      // new-item name prefill includes the attribute ("Rose Pink 50cm").
+      // Placement follows the same language rule as suppliers: a name with
+      // CJK characters goes to the Chinese field, anything else (pure or
+      // mixed ASCII, "50CM", "WHITE") to the English field.
       const attrLower = attribute.toLowerCase();
       const alreadyInName = attrLower !== "" && l.rawItemName.toLowerCase().includes(attrLower);
       const attrSuffix = attribute && !alreadyInName ? ` ${attrLower}` : "";
-      const isAscii = /^[\x20-\x7e]+$/.test(l.rawItemName.trim());
+      const nameHasCJK = hasZhText(l.rawItemName);
 
       return {
         key: nextKey(),
@@ -213,8 +222,8 @@ export function draftFromExtraction(
           : "",
         rememberAlias: false,
         aliasSaved: false,
-        newNameZh: isAscii ? "" : `${l.rawItemName}${attrSuffix}`,
-        newNameEn: isAscii ? `${titleCase(l.rawItemName)}${attrSuffix}` : "",
+        newNameZh: nameHasCJK ? `${l.rawItemName}${attrSuffix}` : "",
+        newNameEn: nameHasCJK ? "" : `${titleCase(l.rawItemName)}${attrSuffix}`,
         newCategory,
         newBaseUnit,
       };

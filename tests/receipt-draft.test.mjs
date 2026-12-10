@@ -82,11 +82,49 @@ test("net (Your Price) is used; list prices are kept for display", () => {
 test("supplier drafts from the header; invoice number is captured", () => {
   const d = buildDraft();
   assert.equal(d.supplierId, null);
-  assert.equal(d.newSupplier?.name, "UNITED WHOLESALE FLOWERS");
+  // ASCII receipt name goes to the ENGLISH field, Chinese stays empty
+  assert.equal(d.newSupplier?.name, "");
+  assert.equal(d.newSupplier?.nameEn, "UNITED WHOLESALE FLOWERS");
   assert.equal(d.newSupplier?.type, "FLOWER_MARKET");
   assert.equal(d.invoiceNumber, "517046");
   assert.equal(d.orderDate, "2026-10-29");
   assert.equal(d.currency, "USD");
+});
+
+test("CJK supplier names land in the Chinese field, English stays empty", () => {
+  const d = draftFromExtraction(
+    { ...fixture, supplierRawName: "深圳玫瑰园", invoiceNumber: "42" },
+    [],
+    suppliers,
+    items,
+    "USD",
+    "2026-12-10",
+    nextKey
+  );
+  assert.equal(d.newSupplier?.name, "深圳玫瑰园");
+  assert.equal(d.newSupplier?.nameEn, "");
+});
+
+test("CJK item names land in the Chinese field, ASCII ones in English", () => {
+  const d = draftFromExtraction(
+    {
+      supplierRawName: "深圳玫瑰园",
+      lines: [
+        { rawItemName: "卡罗拉玫瑰", rawUnit: "扎", quantity: 5, unitPrice: 32 },
+        { rawItemName: "ROSE TINT BLACK", attribute: "50CM", quantity: 1, unitPrice: 35.1 },
+      ],
+    },
+    [],
+    suppliers,
+    items,
+    "USD",
+    "2026-12-10",
+    nextKey
+  );
+  assert.equal(d.lines[0].newNameZh, "卡罗拉玫瑰");
+  assert.equal(d.lines[0].newNameEn, "");
+  assert.equal(d.lines[1].newNameZh, "");
+  assert.equal(d.lines[1].newNameEn, "Rose Tint Black 50cm");
 });
 
 test("totals: ALL lines count — subtotal 200.70, list 223.00, saved 22.30", () => {
