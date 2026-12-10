@@ -38,11 +38,17 @@ COPY --from=builder /app/.next/standalone ./
 COPY --from=builder /app/.next/static ./.next/static
 COPY --from=builder /app/public ./public
 
-# Prisma schema + CLI so the container can run `prisma migrate deploy` on start
+# Prisma schema + migrations + CLI so the container can run
+# `migrate deploy` (and `db seed`) at container start. prisma/ and
+# node_modules/{prisma,@prisma} come from the same `npm ci`, so CLI and
+# client versions always match. The CLI is invoked via
+# `node node_modules/prisma/build/index.js` — no PATH / .bin dependency.
 COPY --from=builder /app/prisma ./prisma
 COPY --from=builder /app/node_modules/prisma ./node_modules/prisma
 COPY --from=builder /app/node_modules/@prisma ./node_modules/@prisma
 
+COPY docker-entrypoint.sh ./docker-entrypoint.sh
+
 EXPOSE 3000
-# Apply pending migrations, then start the standalone server.
-CMD ["sh", "-c", "npx prisma migrate deploy && node server.js"]
+# Entrypoint applies pending migrations, then runs the standalone server.
+CMD ["sh", "docker-entrypoint.sh"]

@@ -1,36 +1,65 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Florist Cost Tracker
 
-## Getting Started
+Track flower and supply purchases for a flower shop: multiple suppliers, unit
+conversion (bunches → stems), bilingual UI (English / 简体中文), and monthly
+cost reports.
 
-First, run the development server:
+Stack: Next.js (App Router) + TypeScript + Tailwind CSS · PostgreSQL via
+Prisma · Docker Compose.
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+## Quick start (Docker)
+
+Requires [Docker Desktop](https://www.docker.com/products/docker-desktop/).
+
+```powershell
+Copy-Item .env.example .env   # one-time, sensible defaults included
+docker compose up --build
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+- App: http://localhost:3000
+- Health: http://localhost:3000/api/health → `{"status":"ok","database":"up"}`
+- Stop: `docker compose down` (data in the `db_data` and `uploads` volumes
+  survives down/up; `docker compose down -v` would delete it)
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+### Database commands
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+Migrations are applied automatically when the app container starts.
 
-## Learn More
+```powershell
+# Seed the database with demo data (run while the stack is up)
+npm run docker:seed
+# ...which is shorthand for:
+docker compose exec app node prisma/seed.mjs
 
-To learn more about Next.js, take a look at the following resources:
+# Apply migrations manually (optional, normally automatic)
+docker compose exec app node node_modules/prisma/build/index.js migrate deploy
+```
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+### Rebuild from scratch
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+```powershell
+docker compose build --no-cache
+docker compose up
+```
 
-## Deploy on Vercel
+## Local development (without Docker for the app)
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+```powershell
+docker compose up -d db        # database only
+npm install
+npx prisma generate            # after changing prisma/schema.prisma
+npx prisma migrate deploy      # or: npm run db:migrate
+npm run db:seed
+npm run dev                    # http://localhost:3000
+```
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+`DATABASE_URL` in `.env` points at `localhost:5432` for this workflow.
+
+## AI receipt extraction (Phase 4)
+
+Configured entirely via environment variables (see `.env.example`):
+
+- `AI_PROVIDER=mock` (default) — built-in demo extractor, no API key needed.
+  Used automatically whenever `AI_API_KEY` is empty.
+- `AI_PROVIDER=openai-compatible` — any OpenAI-compatible chat/vision API;
+  set `AI_API_KEY`, `AI_BASE_URL` and `AI_MODEL` explicitly.
