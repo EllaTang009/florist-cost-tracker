@@ -2,12 +2,14 @@
 
 import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { apiFetch, ApiClientError } from "@/lib/fetcher";
-import { errorMessage, displayName } from "@/lib/format";
+import { errorMessage, displayName, formatDate, formatDateTime } from "@/lib/format";
 import { formatMoney } from "@/lib/currency";
 import type { Currency } from "@/lib/currency";
 import type { PurchaseOrderListDTO, SupplierDTO } from "@/lib/types";
+
+type SortKey = "orderDate" | "createdAt";
 
 export default function PurchasesBrowser({ baseCurrency }: { baseCurrency: string }) {
   const t = useTranslations("purchases");
@@ -20,6 +22,7 @@ export default function PurchasesBrowser({ baseCurrency }: { baseCurrency: strin
   const [loading, setLoading] = useState(true);
   const [month, setMonth] = useState("");
   const [supplierId, setSupplierId] = useState("");
+  const [sort, setSort] = useState<SortKey>("orderDate");
   const [feedback, setFeedback] = useState<string | null>(null);
 
   useEffect(() => {
@@ -39,6 +42,27 @@ export default function PurchasesBrowser({ baseCurrency }: { baseCurrency: strin
       .then((data) => setSuppliers(data.suppliers))
       .catch(() => undefined);
   }, []);
+
+  // Sorted newest-first by the chosen date (server default: purchase date).
+  const sorted = useMemo(() => {
+    const key = sort === "createdAt" ? (o: PurchaseOrderListDTO) => o.createdAt : (o: PurchaseOrderListDTO) => o.orderDate;
+    return [...orders].sort((a, b) => (key(a) < key(b) ? 1 : key(a) > key(b) ? -1 : b.id - a.id));
+  }, [orders, sort]);
+
+  function sortButton(key: SortKey, text: string) {
+    return (
+      <button
+        type="button"
+        onClick={() => setSort(key)}
+        className={`inline-flex items-center gap-1 uppercase tracking-wide ${
+          sort === key ? "font-semibold text-zinc-900 dark:text-zinc-100" : "hover:text-zinc-900 dark:hover:text-zinc-100"
+        }`}
+      >
+        {text}
+        {sort === key && <span aria-hidden>↓</span>}
+      </button>
+    );
+  }
 
   return (
     <div className="mt-6">
@@ -90,8 +114,11 @@ export default function PurchasesBrowser({ baseCurrency }: { baseCurrency: strin
         <table className="w-full text-left text-sm">
           <thead className="border-b border-zinc-200 text-xs uppercase tracking-wide text-zinc-500 dark:border-zinc-800 dark:text-zinc-400">
             <tr>
-              <th className="px-4 py-3">{t("date")}</th>
+              <th className="px-4 py-3">{sortButton("orderDate", t("orderDate"))}</th>
+              <th className="px-4 py-3">{sortButton("createdAt", t("enteredAt"))}</th>
               <th className="px-4 py-3">{t("supplier")}</th>
+              <th className="px-4 py-3">{t("source")}</th>
+              <th className="px-4 py-3">{t("invoiceNumber")}</th>
               <th className="px-4 py-3">{t("lines")}</th>
               <th className="px-4 py-3">{t("currency")}</th>
               <th className="px-4 py-3">{t("total")}</th>
@@ -100,33 +127,48 @@ export default function PurchasesBrowser({ baseCurrency }: { baseCurrency: strin
           <tbody>
             {loading && (
               <tr>
-                <td colSpan={5} className="px-4 py-8 text-center text-zinc-500">
+                <td colSpan={8} className="px-4 py-8 text-center text-zinc-500">
                   {tc("loading")}
                 </td>
               </tr>
             )}
-            {!loading && orders.length === 0 && (
+            {!loading && sorted.length === 0 && (
               <tr>
-                <td colSpan={5} className="px-4 py-8 text-center text-zinc-500">
+                <td colSpan={8} className="px-4 py-8 text-center text-zinc-500">
                   {month || supplierId ? t("noResults") : t("empty")}
                 </td>
               </tr>
             )}
-            {orders.map((o) => (
+            {sorted.map((o) => (
               <tr
                 key={o.id}
                 className="border-b border-zinc-100 last:border-0 hover:bg-zinc-50 dark:border-zinc-900 dark:hover:bg-zinc-900/50"
               >
                 <td className="px-4 py-3">
                   <Link href={`/purchases/${o.id}`} className="font-medium text-zinc-900 hover:underline dark:text-zinc-100">
-                    {o.orderDate}
+                    {formatDate(o.orderDate, locale)}
                   </Link>
+                </td>
+                <td className="whitespace-nowrap px-4 py-3 text-zinc-500">
+                  {formatDateTime(o.createdAt, locale)}
                 </td>
                 <td className="px-4 py-3">
                   <Link href={`/purchases/${o.id}`} className="hover:underline">
                     {displayName(locale, o.supplier)}
                   </Link>
                 </td>
+                <td className="px-4 py-3">
+                  <span
+                    className={`inline-block rounded-full border px-2 py-0.5 text-xs font-medium ${
+                      o.source === "AI"
+                        ? "border-sky-300 bg-sky-50 text-sky-700 dark:border-sky-800 dark:bg-sky-950 dark:text-sky-300"
+                        : "border-zinc-300 bg-zinc-50 text-zinc-600 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300"
+                    }`}
+                  >
+                    {o.source === "AI" ? t("source_AI") : t("source_MANUAL")}
+                  </span>
+                </td>
+                <td className="px-4 py-3 text-zinc-500">{o.invoiceNumber ?? "—"}</td>
                 <td className="px-4 py-3">{t("linesCount", { count: o._count.lines })}</td>
                 <td className="px-4 py-3">
                   {o.currency}

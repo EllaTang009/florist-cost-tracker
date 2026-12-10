@@ -2,6 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { normalizeUnit } from "../src/lib/matching.ts";
+import { factorMustBeInteger, COUNTABLE_BASE_UNITS } from "../src/lib/units.ts";
 
 test("Chinese bundle words normalize to BUNCH", () => {
   assert.equal(normalizeUnit("扎"), "BUNCH");
@@ -44,4 +45,15 @@ test("unknown unit words return null (kept as rawUnit on the line)", () => {
   assert.equal(normalizeUnit("筐"), null);
   assert.equal(normalizeUnit("公斤"), null);
   assert.equal(normalizeUnit(""), null);
+});
+
+test("countable base units need whole-number factors, measurable ones don't", () => {
+  assert.deepEqual([...COUNTABLE_BASE_UNITS], ["STEM", "SHEET", "PIECE", "BLOCK"]);
+  assert.equal(factorMustBeInteger("STEM"), true);
+  assert.equal(factorMustBeInteger("SHEET"), true);
+  assert.equal(factorMustBeInteger("PIECE"), true);
+  assert.equal(factorMustBeInteger("BLOCK"), true);
+  assert.equal(factorMustBeInteger("METER"), false); // 1 roll = 22.86 m
+  assert.equal(factorMustBeInteger("ROLL"), false);
+  assert.equal(factorMustBeInteger("BUNCH"), false);
 });

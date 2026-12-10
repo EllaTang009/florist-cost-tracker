@@ -5,9 +5,9 @@ import { useRouter } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
 import { useEffect, useMemo, useState } from "react";
 import { apiFetch, ApiClientError } from "@/lib/fetcher";
-import { errorMessage, displayName } from "@/lib/format";
+import { errorMessage, displayName, formatDate } from "@/lib/format";
 import { formatMoney, type Currency } from "@/lib/currency";
-import { FLOWER_PURCHASE_UNITS, SUPPLY_PURCHASE_UNITS } from "@/lib/units";
+import { FLOWER_PURCHASE_UNITS, SUPPLY_PURCHASE_UNITS, factorMustBeInteger } from "@/lib/units";
 import { computeLine, toDecimal } from "@/lib/purchase-math";
 import {
   suggestItems,
@@ -84,6 +84,7 @@ export default function ReceiptReview({
   const [zoom, setZoom] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [missingFactorNote, setMissingFactorNote] = useState(false);
   const [factorTick, setFactorTick] = useState(0);
 
   useEffect(() => {
@@ -342,6 +343,21 @@ export default function ReceiptReview({
       setError(errorMessage(te, (err as ApiClientError).code, (err as ApiClientError).params));
       setSaving(false);
     }
+  }
+
+  // Confirm gate: a missing factor is highlighted + scrolled to, not just a
+  // disabled button — the owner should SEE what still needs a number.
+  function onConfirmClick() {
+    if (!draft) return;
+    if (!allValid) {
+      const bad = draft.lines.find((_, i) => !previews[i]?.ok);
+      const el = bad ? document.getElementById(`scan-line-${bad.key}`) : null;
+      el?.scrollIntoView({ behavior: "smooth", block: "center" });
+      setMissingFactorNote(true);
+      return;
+    }
+    setMissingFactorNote(false);
+    confirm();
   }
 
   if (!draft) return null;
@@ -608,6 +624,7 @@ export default function ReceiptReview({
             return (
               <div
                 key={l.key}
+                id={`scan-line-${l.key}`}
                 className="rounded-xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-950"
               >
                 <div className="flex flex-wrap items-center gap-2">
@@ -793,10 +810,12 @@ export default function ReceiptReview({
                     {baseUnit && l.unit && l.unit !== baseUnit ? (
                       <>
                         <input
-                          className={input}
+                          className={`${input} ${p && !p.ok && p.status === "missingFactor" ? "border-red-500 ring-2 ring-red-200 dark:ring-red-900" : ""}`}
+                          id={`factor-${l.key}`}
                           type="number"
-                          step="0.0001"
-                          min="0"
+                          step={factorMustBeInteger(baseUnit as Unit) ? "1" : "0.0001"}
+                          min={factorMustBeInteger(baseUnit as Unit) ? "1" : "0"}
+                          inputMode={factorMustBeInteger(baseUnit as Unit) ? "numeric" : "decimal"}
                           value={l.factor}
                           onChange={(e) => patchLine(tab, l.key, { factor: e.target.value })}
                         />
@@ -812,6 +831,9 @@ export default function ReceiptReview({
                           <p className="mt-1 text-xs text-amber-600 dark:text-amber-400">
                             {tp("factorMissing")}
                           </p>
+                        )}
+                        {factorMustBeInteger(baseUnit as Unit) && (
+                          <p className="mt-1 text-xs text-zinc-400">{tp("factorWhole")}</p>
                         )}
                       </>
                     ) : (
@@ -939,7 +961,7 @@ export default function ReceiptReview({
               <p className="mt-3 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-700 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-300">
                 {t("duplicateWarning")}{" "}
                 <Link href={`/purchases/${duplicate.id}`} className="underline">
-                  #{duplicate.id} · {duplicate.orderDate}
+                  #{duplicate.id} · {formatDate(duplicate.orderDate, locale)}
                   {duplicate.invoiceNumber ? ` · ${duplicate.invoiceNumber}` : ""}
                 </Link>
               </p>
@@ -947,11 +969,16 @@ export default function ReceiptReview({
             {error && (
               <p className="mt-3 text-sm text-red-600 dark:text-red-400">{error}</p>
             )}
+            {missingFactorNote && !allValid && (
+              <p className="mt-3 rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-900 dark:bg-red-950 dark:text-red-300">
+                {t("fixLinesFirst")}
+              </p>
+            )}
             <div className="mt-4 flex flex-wrap items-center gap-3">
               <button
                 type="button"
-                disabled={!allValid || saving}
-                onClick={confirm}
+                disabled={saving}
+                onClick={onConfirmClick}
                 className="rounded-full bg-zinc-900 px-5 py-2.5 text-sm font-medium text-white hover:bg-zinc-700 disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-300"
               >
                 {saving ? tc("loading") : t("confirm")}

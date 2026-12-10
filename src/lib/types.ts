@@ -97,6 +97,7 @@ export type PurchaseOrderDTO = {
   otherFeeBase: string;
   totalBase: string;
   note: string | null;
+  createdAt: string; // when the order was entered (ISO instant)
   supplier: {
     id: number;
     name: string;

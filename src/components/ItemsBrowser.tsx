@@ -23,6 +23,8 @@ export default function ItemsBrowser() {
   const [category, setCategory] = useState("");
   const [subcategoryId, setSubcategoryId] = useState("");
   const [showInactive, setShowInactive] = useState(false);
+  // client-side: focus items still missing their Chinese name
+  const [missingZhOnly, setMissingZhOnly] = useState(false);
 
   useEffect(() => {
     const search = new URLSearchParams();
@@ -62,6 +64,9 @@ export default function ItemsBrowser() {
   const filteredSubcats = subcategories.filter(
     (s) => !category || s.category === category
   );
+
+  // "Missing Chinese name" filter — applied client-side over the fetch
+  const visibleItems = missingZhOnly ? items.filter((i) => !i.nameZh) : items;
 
   return (
     <div className="mt-6">
@@ -106,6 +111,15 @@ export default function ItemsBrowser() {
           />
           {t("showInactive")}
         </label>
+        <label className="flex items-center gap-2 text-sm text-zinc-700 dark:text-zinc-300">
+          <input
+            type="checkbox"
+            checked={missingZhOnly}
+            onChange={(e) => setMissingZhOnly(e.target.checked)}
+            className="h-4 w-4"
+          />
+          {t("filterMissingZh")}
+        </label>
         <div className="ml-auto flex gap-3">
           <Link
             href="/subcategories"
@@ -143,10 +157,10 @@ export default function ItemsBrowser() {
             </tr>
           </thead>
           <tbody>
-            {!loading && items.length === 0 && (
+            {!loading && visibleItems.length === 0 && (
               <tr>
                 <td colSpan={8} className="px-4 py-8 text-center text-zinc-500">
-                  {!q && !category && !subcategoryId ? t("empty") : t("noResults")}
+                  {q || category || subcategoryId || missingZhOnly ? t("noResults") : t("empty")}
                 </td>
               </tr>
             )}
@@ -157,7 +171,7 @@ export default function ItemsBrowser() {
                 </td>
               </tr>
             )}
-            {items.map((item) => (
+            {visibleItems.map((item) => (
               <tr
                 key={item.id}
                 className={
@@ -168,8 +182,13 @@ export default function ItemsBrowser() {
               >
                 <td className="px-4 py-3 font-medium">
                   <Link href={`/items/${item.id}/edit`} className="hover:underline">
-                    {item.nameZh ?? "—"}
+                    {displayName(locale, item)}
                   </Link>
+                  {!item.nameZh && (
+                    <span className="ml-2 inline-block rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-xs font-normal text-amber-700 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-300">
+                      {t("noZhName")}
+                    </span>
+                  )}
                 </td>
                 <td className="px-4 py-3">{item.nameEn ?? "—"}</td>
                 <td className="px-4 py-3">{ti(`category_${item.category}`)}</td>

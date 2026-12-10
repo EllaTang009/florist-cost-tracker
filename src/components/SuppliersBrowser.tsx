@@ -3,7 +3,7 @@
 import { useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
 import { apiFetch, ApiClientError } from "@/lib/fetcher";
-import { errorMessage } from "@/lib/format";
+import { errorMessage, hasZhText } from "@/lib/format";
 import type { SupplierDTO } from "@/lib/types";
 
 const input =
@@ -20,6 +20,9 @@ export default function SuppliersBrowser() {
   const [suppliers, setSuppliers] = useState<SupplierDTO[]>([]);
   const [loading, setLoading] = useState(true);
   const [showInactive, setShowInactive] = useState(true);
+  // client-side: focus suppliers whose name is not Chinese yet (e.g. ones
+  // created from an English receipt header)
+  const [missingZhOnly, setMissingZhOnly] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
   const [feedback, setFeedback] = useState<Feedback>(null);
   const [editing, setEditing] = useState<SupplierDTO | "new" | null>(null);
@@ -62,15 +65,26 @@ export default function SuppliersBrowser() {
   return (
     <div className="mt-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <label className="flex items-center gap-2 text-sm text-zinc-700 dark:text-zinc-300">
-          <input
-            type="checkbox"
-            checked={showInactive}
-            onChange={(e) => setShowInactive(e.target.checked)}
-            className="h-4 w-4"
-          />
-          {tc("inactive")}
-        </label>
+        <div className="flex flex-wrap items-center gap-4">
+          <label className="flex items-center gap-2 text-sm text-zinc-700 dark:text-zinc-300">
+            <input
+              type="checkbox"
+              checked={showInactive}
+              onChange={(e) => setShowInactive(e.target.checked)}
+              className="h-4 w-4"
+            />
+            {tc("inactive")}
+          </label>
+          <label className="flex items-center gap-2 text-sm text-zinc-700 dark:text-zinc-300">
+            <input
+              type="checkbox"
+              checked={missingZhOnly}
+              onChange={(e) => setMissingZhOnly(e.target.checked)}
+              className="h-4 w-4"
+            />
+            {t("filterMissingZh")}
+          </label>
+        </div>
         <button
           type="button"
           onClick={() => setEditing("new")}
@@ -114,10 +128,10 @@ export default function SuppliersBrowser() {
             </tr>
           </thead>
           <tbody>
-            {!loading && suppliers.length === 0 && (
+            {!loading && (missingZhOnly ? suppliers.filter((s) => !hasZhText(s.name)) : suppliers).length === 0 && (
               <tr>
                 <td colSpan={7} className="px-4 py-8 text-center text-zinc-500">
-                  {t("empty")}
+                  {missingZhOnly ? t("noResults") : t("empty")}
                 </td>
               </tr>
             )}
@@ -128,7 +142,7 @@ export default function SuppliersBrowser() {
                 </td>
               </tr>
             )}
-            {suppliers.map((s) => (
+            {(missingZhOnly ? suppliers.filter((s) => !hasZhText(s.name)) : suppliers).map((s) => (
               <tr
                 key={s.id}
                 className={
@@ -137,7 +151,14 @@ export default function SuppliersBrowser() {
                     : "border-b border-zinc-100 text-zinc-400 last:border-0 dark:border-zinc-900 dark:text-zinc-500"
                 }
               >
-                <td className="px-4 py-3 font-medium">{s.name}</td>
+                <td className="px-4 py-3 font-medium">
+                  {s.name}
+                  {!hasZhText(s.name) && (
+                    <span className="ml-2 inline-block rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-xs font-normal text-amber-700 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-300">
+                      {t("noZhName")}
+                    </span>
+                  )}
+                </td>
                 <td className="px-4 py-3">{s.nameEn ?? "—"}</td>
                 <td className="px-4 py-3">{t(`type_${s.type}`)}</td>
                 <td className="px-4 py-3">{s.defaultCurrency ?? "—"}</td>

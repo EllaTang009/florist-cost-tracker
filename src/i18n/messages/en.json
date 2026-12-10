@@ -67,7 +67,9 @@
     "deactivated": "Supplier deactivated — it is hidden from pickers but kept for past purchases.",
     "activated": "Supplier reactivated.",
     "deleted": "Supplier deleted (not referenced by any purchase).",
-    "softDeleted": "Supplier is referenced by purchases, so it was deactivated instead of deleted."
+    "softDeleted": "Supplier is referenced by purchases, so it was deactivated instead of deleted.",
+    "noZhName": "No Chinese name",
+    "filterMissingZh": "Missing Chinese name"
   },
   "subcategories": {
     "title": "Subcategories",
@@ -88,6 +90,9 @@
     "editTitle": "Edit item",
     "nameZh": "Name (Chinese)",
     "nameEn": "Name (English)",
+    "noZhName": "No Chinese name",
+    "filterMissingZh": "Missing Chinese name",
+    "nameHint": "At least one name is required — Chinese or English.",
     "category": "Category",
     "category_FLOWER": "Flowers",
     "category_SUPPLY": "Supplies",
@@ -143,6 +148,7 @@
     "FACTOR_INVALID": "Conversion factor must be a positive number.",
     "SAVE_FAILED": "Could not save. Please try again.",
     "MISSING_FACTOR": "No conversion factor is remembered for “{item}” in {unit} from this supplier. Ask the supplier or enter the factor from a past purchase, then save it once — the app remembers it.",
+    "FACTOR_INTEGER": "The factor for “{item}” ({unit} → {baseUnit}) must be a whole number — e.g. 20 stems per bunch, never 12.5.",
     "UNIT_NOT_ALLOWED": "“{unit}” is not a valid purchase unit for “{item}”.",
     "RATE_INVALID": "Exchange rate must be a positive number.",
     "LINES_REQUIRED": "Add at least one line with an item, quantity and price.",
@@ -219,6 +225,7 @@
     "rawResult": "Show raw AI result",
     "confirm": "Confirm and save",
     "confirmHint": "Nothing is saved until you confirm. After saving, the receipt photos stay attached to the order.",
+    "fixLinesFirst": "Some lines still need attention — the highlighted fields above must be fixed before saving.",
     "receiptPhotos": "Receipt photos"
   },
   "purchases": {
@@ -248,6 +255,9 @@
     "note": "Note",
     "notesPlaceholder": "Anything worth remembering about this order…",
     "orderDate": "Order date",
+    "enteredAt": "Entered at",
+    "source": "Source",
+    "factorWhole": "Whole number only (e.g. 20 stems per bunch).",
     "formTitle": "New purchase order",
     "editTitle": "Edit purchase order",
     "lineItem": "Item",

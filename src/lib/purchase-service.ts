@@ -7,7 +7,7 @@ import {
   computeOrderTotals,
   needsConversion,
 } from "@/lib/purchase-math";
-import { FLOWER_PURCHASE_UNITS, SUPPLY_PURCHASE_UNITS } from "@/lib/units";
+import { FLOWER_PURCHASE_UNITS, SUPPLY_PURCHASE_UNITS, factorMustBeInteger } from "@/lib/units";
 import type { purchaseOrderInputSchema } from "@/lib/validation";
 import type { z } from "zod";
 import type { Item, Unit } from "@prisma/client";
@@ -109,6 +109,21 @@ async function createOrUpdateOrder(
         throw new ApiError(400, "UNIT_NOT_ALLOWED", {
           item: item.nameZh ?? item.nameEn ?? String(item.id),
           unit: line.purchaseUnit,
+        });
+      }
+      // Whole-number factors for countable base units (10/20/25 stems per
+      // bunch — never 12.5). Measurable bases (METER etc.) keep decimals.
+      // Lines with a new-item draft are checked in zod (base unit in the
+      // payload); this covers lines referencing existing items.
+      if (
+        line.conversionFactor != null &&
+        factorMustBeInteger(item.baseUnit) &&
+        !Number.isInteger(line.conversionFactor)
+      ) {
+        throw new ApiError(400, "FACTOR_INTEGER", {
+          item: item.nameZh ?? item.nameEn ?? String(item.id),
+          unit: line.purchaseUnit,
+          baseUnit: item.baseUnit,
         });
       }
       const result = computeLine(line, { baseUnit: item.baseUnit, exchangeRateToBase: rate });

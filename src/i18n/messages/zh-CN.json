@@ -67,7 +67,9 @@
     "deactivated": "供应商已停用——选择器中不再显示，但历史采购记录保留。",
     "activated": "供应商已重新启用。",
     "deleted": "供应商已删除（没有任何采购记录引用）。",
-    "softDeleted": "该供应商已有采购记录，已自动改为停用而不是删除。"
+    "softDeleted": "该供应商已有采购记录，已自动改为停用而不是删除。",
+    "noZhName": "缺中文名",
+    "filterMissingZh": "只看缺中文名"
   },
   "subcategories": {
     "title": "子分类",
@@ -88,6 +90,9 @@
     "editTitle": "编辑商品",
     "nameZh": "名称（中文）",
     "nameEn": "名称（英文）",
+    "noZhName": "缺中文名",
+    "filterMissingZh": "只看缺中文名",
+    "nameHint": "中英文名称至少填一个。",
     "category": "分类",
     "category_FLOWER": "鲜花",
     "category_SUPPLY": "资材",
@@ -143,6 +148,7 @@
     "FACTOR_INVALID": "换算系数必须是正数。",
     "SAVE_FAILED": "保存失败，请重试。",
     "MISSING_FACTOR": "该供应商的「{item}」按{unit}购买还没有记录换算系数。请咨询供应商或参考历史采购单填入系数，保存一次后系统会记住。",
+    "FACTOR_INTEGER": "「{item}」的系数（{unit} → {baseUnit}）必须是整数——例如 1 扎 20 支，不能填 12.5。",
     "UNIT_NOT_ALLOWED": "「{unit}」不是「{item}」的合法采购单位。",
     "RATE_INVALID": "汇率必须是正数。",
     "LINES_REQUIRED": "请至少添加一行商品（含数量和价格）。",
@@ -219,6 +225,7 @@
     "rawResult": "查看 AI 原始结果",
     "confirm": "确认入账",
     "confirmHint": "确认之前不会保存任何数据。确认后小票照片会保留在采购单上。",
+    "fixLinesFirst": "还有未完成的行——请先修正上方标红的字段再保存。",
     "receiptPhotos": "小票照片"
   },
   "purchases": {
@@ -248,6 +255,9 @@
     "note": "备注",
     "notesPlaceholder": "这单有什么值得记住的…",
     "orderDate": "采购日期",
+    "enteredAt": "录入时间",
+    "source": "来源",
+    "factorWhole": "只能填整数（如 1 扎 = 20 支）。",
     "formTitle": "新建采购单",
     "editTitle": "编辑采购单",
     "lineItem": "商品",

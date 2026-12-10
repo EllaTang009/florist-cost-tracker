@@ -5,7 +5,8 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { apiFetch, ApiClientError } from "@/lib/fetcher";
 import { errorMessage } from "@/lib/format";
-import { baseUnitsFor, purchaseUnitsFor } from "@/lib/units";
+import { baseUnitsFor, purchaseUnitsFor, factorMustBeInteger } from "@/lib/units";
+import type { Unit } from "@prisma/client";
 import type { ItemDTO, SubcategoryDTO } from "@/lib/types";
 
 const input =
@@ -16,6 +17,7 @@ type Category = "FLOWER" | "SUPPLY";
 
 export default function ItemForm({ itemId }: { itemId?: number }) {
   const t = useTranslations("items");
+  const tp = useTranslations("purchases");
   const tu = useTranslations("units");
   const tc = useTranslations("common");
   const te = useTranslations();
@@ -195,12 +197,13 @@ export default function ItemForm({ itemId }: { itemId?: number }) {
           <p className="mt-1 text-xs text-zinc-400">{t("baseUnitHint")}</p>
         </div>
         <div>
-          <label className={label}>{t("nameZh")} *</label>
+          <label className={label}>{t("nameZh")}</label>
           <input
             className={input}
             value={form.nameZh}
             onChange={(e) => setForm({ ...form, nameZh: e.target.value })}
           />
+          <p className="mt-1 text-xs text-zinc-400">{t("nameHint")}</p>
         </div>
         <div>
           <label className={label}>{t("nameEn")}</label>
@@ -250,13 +253,17 @@ export default function ItemForm({ itemId }: { itemId?: number }) {
             <label className={label}>{t("defaultConversionFactor")}</label>
             <input
               type="number"
-              min="0.0001"
-              step="0.0001"
+              min={factorMustBeInteger(form.baseUnit as Unit) ? "1" : "0.0001"}
+              step={factorMustBeInteger(form.baseUnit as Unit) ? "1" : "0.0001"}
+              inputMode={factorMustBeInteger(form.baseUnit as Unit) ? "numeric" : "decimal"}
               className={input}
               value={form.defaultConversionFactor}
               onChange={(e) => setForm({ ...form, defaultConversionFactor: e.target.value })}
             />
             <p className="mt-1 text-xs text-zinc-400">{t("defaultConversionFactorHint")}</p>
+            {factorMustBeInteger(form.baseUnit as Unit) && (
+              <p className="mt-1 text-xs text-zinc-400">{tp("factorWhole")}</p>
+            )}
           </div>
         )}
         <div className="sm:col-span-2">
@@ -323,7 +330,7 @@ export default function ItemForm({ itemId }: { itemId?: number }) {
       <div className="mt-6 flex gap-3">
         <button
           type="submit"
-          disabled={saving}
+          disabled={saving || (!form.nameZh.trim() && !form.nameEn.trim())}
           className="rounded-full bg-zinc-900 px-6 py-2 text-sm font-medium text-white hover:bg-zinc-700 disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-300"
         >
           {tc("save")}

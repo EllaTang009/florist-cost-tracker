@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { factorMustBeInteger } from "./units.ts";
 
 export const unitSchema = z.enum([
   "STEM",
@@ -42,7 +43,10 @@ export const subcategoryCreateSchema = z.object({
   category: categorySchema.default("SUPPLY"),
 });
 
-export const itemCreateSchema = z.object({
+// Chinese names are optional: an item needs at least ONE name (Chinese OR
+// English) — receipts often only have the English name, and the owner can
+// fill the translation in later.
+const itemCreateBase = z.object({
   nameZh: z.string().trim().nullable().optional(),
   nameEn: z.string().trim().nullable().optional(),
   category: categorySchema,
@@ -54,7 +58,22 @@ export const itemCreateSchema = z.object({
   aliases: z.array(z.string()).optional(),
 });
 
-export const itemUpdateSchema = itemCreateSchema.partial().extend({
+export const itemCreateSchema = itemCreateBase
+  .refine((i) => (i.nameZh && i.nameZh.trim()) || (i.nameEn && i.nameEn.trim()), {
+    message: "nameZh or nameEn required",
+  })
+  // a countable base unit (STEM/SHEET/PIECE/BLOCK) can't hold 12.5 things
+  .refine(
+    (i) =>
+      !(
+        i.defaultConversionFactor != null &&
+        factorMustBeInteger(i.baseUnit) &&
+        !Number.isInteger(i.defaultConversionFactor)
+      ),
+    { message: "default factor must be a whole number" }
+  );
+
+export const itemUpdateSchema = itemCreateBase.partial().extend({
   isActive: z.boolean().optional(),
 });
 
@@ -65,15 +84,20 @@ export const aliasCreateSchema = z.object({
 // ---------- purchase orders ----------
 
 // Scan flow: an unmatched receipt line can carry a NEW item draft, created
-// in the same transaction when the owner confirms the review.
-export const newItemInputSchema = z.object({
-  nameZh: z.string().trim().min(1),
-  nameEn: z.string().trim().nullable().optional(),
-  category: categorySchema,
-  baseUnit: unitSchema,
-  // receipt name stored as an alias so future receipts auto-match
-  alias: z.string().trim().nullable().optional(),
-});
+// in the same transaction when the owner confirms the review. One name is
+// enough (Chinese OR English).
+export const newItemInputSchema = z
+  .object({
+    nameZh: z.string().trim().nullable().optional(),
+    nameEn: z.string().trim().nullable().optional(),
+    category: categorySchema,
+    baseUnit: unitSchema,
+    // receipt name stored as an alias so future receipts auto-match
+    alias: z.string().trim().nullable().optional(),
+  })
+  .refine((i) => (i.nameZh && i.nameZh.trim()) || (i.nameEn && i.nameEn.trim()), {
+    message: "nameZh or nameEn required",
+  });
 
 export const newSupplierInputSchema = z.object({
   name: z.string().trim().min(1),
@@ -120,4 +144,20 @@ export const purchaseOrderInputSchema = z
   })
   .refine((o) => o.supplierId != null || o.newSupplier != null, {
     message: "supplierId or newSupplier required",
+  })
+  // Whole-number factors for countable base units: a bunch holds 10/20/25
+  // stems, never 12.5. Lines referencing EXISTING items are checked in the
+  // service layer (their base unit lives in the database, not the payload).
+  .superRefine((o, ctx) => {
+    for (const [i, line] of o.lines.entries()) {
+      const factor = line.conversionFactor;
+      if (factor == null || !line.newItem) continue;
+      if (factorMustBeInteger(line.newItem.baseUnit) && !Number.isInteger(factor)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["lines", i, "conversionFactor"],
+          message: "factor must be a whole number",
+        });
+      }
+    }
   });

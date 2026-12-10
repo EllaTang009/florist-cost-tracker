@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
 import { apiFetch, ApiClientError } from "@/lib/fetcher";
-import { errorMessage, displayName } from "@/lib/format";
+import { errorMessage, displayName, formatDate, formatDateTime } from "@/lib/format";
 import { formatMoney, type Currency } from "@/lib/currency";
 import type { PurchaseOrderDTO } from "@/lib/types";
 
@@ -74,13 +74,17 @@ export default function PurchaseOrderDetail({
 
       <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
       <h1 className="text-xl font-semibold text-zinc-900 dark:text-zinc-50">
-        {order.orderDate} · {displayName(locale, order.supplier)}
+        {formatDate(order.orderDate, locale)} · {displayName(locale, order.supplier)}
         {order.invoiceNumber && (
           <span className="ml-2 text-sm font-normal text-zinc-500">
             {t("invoiceNumber")}: {order.invoiceNumber}
           </span>
         )}
       </h1>
+      <p className="mt-1 text-xs text-zinc-500">
+        {t("orderDate")}: {formatDate(order.orderDate, locale)} · {t("enteredAt")}:{" "}
+        {formatDateTime(order.createdAt, locale)}
+      </p>
         <div className="flex gap-2">
           <Link
             href={`/purchases/${order.id}/edit`}

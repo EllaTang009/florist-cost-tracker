@@ -6,7 +6,7 @@ import { useEffect, useMemo, useState } from "react";
 import { apiFetch, ApiClientError } from "@/lib/fetcher";
 import { errorMessage, displayName } from "@/lib/format";
 import { formatMoney, isCurrency, type Currency } from "@/lib/currency";
-import { FLOWER_PURCHASE_UNITS, SUPPLY_PURCHASE_UNITS } from "@/lib/units";
+import { FLOWER_PURCHASE_UNITS, SUPPLY_PURCHASE_UNITS, factorMustBeInteger } from "@/lib/units";
 import { computeLine, computeOrderTotals, needsConversion, toDecimal } from "@/lib/purchase-math";
 import type { Unit } from "@prisma/client";
 import type { ItemDTO, PurchaseOrderDTO, SupplierDTO } from "@/lib/types";
@@ -414,8 +414,9 @@ export default function PurchaseOrderForm({
                         <input
                           className={input}
                           type="number"
-                          step="0.0001"
-                          min="0"
+                          step={factorMustBeInteger(item.baseUnit as Unit) ? "1" : "0.0001"}
+                          min={factorMustBeInteger(item.baseUnit as Unit) ? "1" : "0"}
+                          inputMode={factorMustBeInteger(item.baseUnit as Unit) ? "numeric" : "decimal"}
                           placeholder={t("factor")}
                           value={l.factor}
                           onChange={(e) => updateLine(l.key, { factor: e.target.value })}
@@ -426,6 +427,9 @@ export default function PurchaseOrderForm({
                           </p>
                         ) : (
                           <p className="mt-1 text-xs text-amber-600 dark:text-amber-400">{t("factorMissing")}</p>
+                        )}
+                        {factorMustBeInteger(item.baseUnit as Unit) && (
+                          <p className="mt-1 text-xs text-zinc-400">{t("factorWhole")}</p>
                         )}
                       </div>
                     )}

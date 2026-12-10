@@ -34,3 +34,13 @@ export function baseUnitsFor(category: ItemCategory): Unit[] {
 export function needsConversion(purchaseUnit: Unit, baseUnit: Unit): boolean {
   return purchaseUnit !== baseUnit;
 }
+
+// Countable base units: a bunch holds 20 STEMS, a pack 50 SHEETS — never
+// 12.5. Factors into these must be whole numbers ≥ 1. Measurable base
+// units (METER, and trade units like ROLL measured by length) keep decimals
+// (1 roll = 22.86 m).
+export const COUNTABLE_BASE_UNITS: Unit[] = ["STEM", "SHEET", "PIECE", "BLOCK"];
+
+export function factorMustBeInteger(baseUnit: Unit): boolean {
+  return COUNTABLE_BASE_UNITS.includes(baseUnit);
+}
