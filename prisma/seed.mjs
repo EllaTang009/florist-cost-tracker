@@ -5,13 +5,17 @@
 //                               npm run docker:seed
 //   which is: docker compose run --rm migrate npm run db:seed
 //
-// Safe to run repeatedly: suppliers / subcategories / items / aliases /
-// conversion factors are matched on natural keys and updated in place;
-// demo purchase orders are only inserted while the orders table is empty.
-import pkg from "@prisma/client";
-
-const { PrismaClient } = pkg;
-const prisma = new PrismaClient();
+// Safety properties:
+// - A pre-flight pass validates the entire demo catalog (every order line
+//   must resolve a conversion factor, etc.) BEFORE anything is written.
+// - All writes happen in one transaction — a failure rolls back everything,
+//   so re-running after a fix always works.
+// - Catalog rows are matched on natural keys and updated in place; demo
+//   orders are only inserted while the orders table is empty.
+// The pure logic (resolveFactor / buildLine / validateCatalog) is exported
+// so it can be dry-run tested without a database.
+import { pathToFileURL } from "url";
+import { PrismaClient } from "@prisma/client";
 
 // ---------- rounding helpers (keep computed columns consistent) ----------
 const r2 = (n) => Math.round(n * 100) / 100;
@@ -21,7 +25,9 @@ const r4 = (n) => Math.round(n * 10000) / 10000;
 // date-only values stored as UTC noon so monthly grouping is stable
 const d = (y, m, day) => new Date(Date.UTC(y, m - 1, day, 12));
 
-// ---------- demo catalog ----------
+const UNIT_VALUES = [
+  "STEM", "BUNCH", "BOX", "PACK", "SHEET", "ROLL", "METER", "BLOCK", "PIECE",
+];
 
 const SUBCATEGORIES = [
   { key: "paper", nameZh: "包装纸", nameEn: "Wrapping Paper" },
@@ -32,7 +38,7 @@ const SUBCATEGORIES = [
   { key: "tools", nameZh: "花艺工具", nameEn: "Floral Tools" },
 ];
 
-const SUPPLIERS = [
+export const SUPPLIERS = [
   { key: "lingnan", name: "岭南花卉市场", nameEn: "Lingnan Flower Market", type: "FLOWER_MARKET", phone: "020-8888-1111", notes: "Roses cheapest here; bunches of 20 stems." },
   { key: "baiyun", name: "白云花卉批发市场", nameEn: "Baiyun Flower Wholesale Market", type: "FLOWER_MARKET", phone: "020-8888-2222", notes: "Sources from Kunming farms; bunches of 10 stems." },
   { key: "fangcun", name: "芳村花卉世界", nameEn: "Fangcun Flower World", type: "FLOWER_MARKET", phone: "020-8888-3333", notes: null },
@@ -40,7 +46,7 @@ const SUPPLIERS = [
   { key: "lvyi", name: "绿艺花艺资材行", nameEn: "Lvyi Florist Supplies", type: "SUPPLY_VENDOR", phone: "020-6666-2222", notes: null },
 ];
 
-const ITEMS = [
+export const ITEMS = [
   // ---- flowers (base unit STEM, usually purchased by BUNCH) ----
   { key: "redRose", nameZh: "红玫瑰", nameEn: "Red Rose", category: "FLOWER", baseUnit: "STEM", defaultUnit: "BUNCH", defaultFactor: 20, aliases: ["玫瑰", "rose", "卡罗拉"] },
   { key: "pinkRose", nameZh: "粉玫瑰", nameEn: "Pink Rose", category: "FLOWER", baseUnit: "STEM", defaultUnit: "BUNCH", defaultFactor: 20, aliases: ["戴安娜", "pink rose"] },
@@ -62,7 +68,7 @@ const ITEMS = [
 ];
 
 // Remembered factors differ by market — same item, different bunch size.
-const FACTORS = [
+export const FACTORS = [
   ["redRose", "lingnan", "BUNCH", 20], ["redRose", "baiyun", "BUNCH", 10], ["redRose", "fangcun", "BUNCH", 20],
   ["pinkRose", "lingnan", "BUNCH", 20], ["pinkRose", "baiyun", "BUNCH", 10],
   ["whiteRose", "lingnan", "BUNCH", 20], ["whiteRose", "baiyun", "BUNCH", 10],
@@ -81,7 +87,7 @@ const FACTORS = [
 // trending up for a visible pattern in later report charts.
 // line fields: item, qty, unit, and EITHER price (per unit) OR total.
 // raw/rawUnit mimic receipt wording (kept for audit).
-const ORDERS = [
+export const ORDERS = [
   { supplier: "lingnan", date: d(2026, 10, 5), deliveryFee: 15, lines: [
     { item: "redRose", qty: 30, unit: "BUNCH", price: 52, raw: "卡罗拉玫瑰", rawUnit: "扎" },
     { item: "pinkRose", qty: 10, unit: "BUNCH", price: 55 },
@@ -165,23 +171,39 @@ const ORDERS = [
   ] },
 ];
 
-// ---------- line math (mirrors the API logic) ----------
+const ITEM_BY_KEY = new Map(ITEMS.map((i) => [i.key, i]));
+const SUPPLIER_BY_KEY = new Map(SUPPLIERS.map((s) => [s.key, s]));
 
-function buildLine(l, item) {
-  const factor =
-    l.unit === item.baseUnit ? 1 : (l.factor ?? item.defaultFactor);
+// ---------- pure logic (exported for dry-run testing) ----------
+
+// Factor resolution mirrors the app: explicit line factor → remembered
+// (item, supplier, unit) factor → item default. Base-unit lines need none.
+export function resolveFactor(line, supplierKey) {
+  const cat = ITEM_BY_KEY.get(line.item);
+  if (!cat) return null;
+  if (line.unit === cat.baseUnit) return 1;
+  if (line.factor != null && line.factor > 0) return line.factor;
+  const remembered = FACTORS.find(
+    ([ik, sk, unit]) => ik === line.item && sk === supplierKey && unit === line.unit
+  );
+  if (remembered) return remembered[3];
+  return cat.defaultFactor ?? null;
+}
+
+export function buildLine(line, supplierKey, itemId) {
+  const factor = resolveFactor(line, supplierKey);
   if (!factor || factor <= 0) {
-    throw new Error(`Seed line has no conversion factor: ${l.item} ${l.unit}`);
+    throw new Error(`Seed line has no conversion factor: ${line.item} ${line.unit}`);
   }
-  const baseQuantity = r3(l.qty * factor);
-  const lineTotal = l.price != null ? r2(l.qty * l.price) : r2(l.total);
-  const unitPrice = l.price != null ? r4(l.price) : r4(lineTotal / l.qty);
+  const baseQuantity = r3(line.qty * factor);
+  const lineTotal = line.price != null ? r2(line.qty * line.price) : r2(line.total);
+  const unitPrice = line.price != null ? r4(line.price) : r4(lineTotal / line.qty);
   return {
-    itemId: item.id,
-    rawItemName: l.raw ?? null,
-    rawUnit: l.rawUnit ?? null,
-    quantity: l.qty,
-    purchaseUnit: l.unit,
+    itemId,
+    rawItemName: line.raw ?? null,
+    rawUnit: line.rawUnit ?? null,
+    quantity: line.qty,
+    purchaseUnit: line.unit,
     conversionFactor: factor,
     baseQuantity,
     unitPrice,
@@ -190,148 +212,209 @@ function buildLine(l, item) {
   };
 }
 
-async function main() {
-  // 1. subcategories (natural key: category + nameZh)
-  const subcats = {};
-  for (const s of SUBCATEGORIES) {
-    let row = await prisma.subcategory.findFirst({
-      where: { category: "SUPPLY", nameZh: s.nameZh },
+// Pre-flight: check the ENTIRE demo catalog and list every problem at once,
+// before any database write. Returns a list of problems (empty = valid).
+export function validateCatalog(orders = ORDERS) {
+  const problems = [];
+  orders.forEach((o, oi) => {
+    if (!SUPPLIER_BY_KEY.has(o.supplier)) {
+      problems.push(`order #${oi + 1}: unknown supplier "${o.supplier}"`);
+    }
+    o.lines.forEach((l, li) => {
+      const where = `order #${oi + 1} (${o.date.toISOString().slice(0, 10)}, ${o.supplier}) line #${li + 1}`;
+      if (!ITEM_BY_KEY.has(l.item)) {
+        problems.push(`${where}: unknown item "${l.item}"`);
+        return;
+      }
+      const cat = ITEM_BY_KEY.get(l.item);
+      if (!UNIT_VALUES.includes(l.unit)) {
+        problems.push(`${where}: invalid unit "${l.unit}"`);
+      } else if (
+        cat.category === "FLOWER" &&
+        !["STEM", "BUNCH", "BOX", "PACK"].includes(l.unit)
+      ) {
+        problems.push(
+          `${where}: ${l.item} is a FLOWER — "${l.unit}" is not a valid flower purchase unit`
+        );
+      }
+      const factor = resolveFactor(l, o.supplier);
+      if (factor == null || factor <= 0) {
+        problems.push(
+          `${where}: ${l.item} ${l.qty} ${l.unit} has no conversion factor (no explicit factor, no remembered factor, no item default)`
+        );
+      }
+      if ((l.price == null) === (l.total == null)) {
+        problems.push(`${where}: ${l.item} must have exactly one of price / total`);
+      }
     });
-    if (!row) {
-      row = await prisma.subcategory.create({
-        data: { nameZh: s.nameZh, nameEn: s.nameEn, category: "SUPPLY" },
-      });
-    } else {
-      row = await prisma.subcategory.update({
-        where: { id: row.id },
-        data: { nameEn: s.nameEn },
-      });
-    }
-    subcats[s.key] = row;
+  });
+  return problems;
+}
+
+// ---------- main ----------
+
+export async function main(prisma = new PrismaClient()) {
+  // 1. pre-flight — nothing is written unless the whole catalog is valid
+  const problems = validateCatalog();
+  if (problems.length > 0) {
+    console.error(
+      `Seed data is invalid — ${problems.length} problem(s), nothing was written:`
+    );
+    for (const p of problems) console.error("  - " + p);
+    process.exitCode = 1;
+    return;
   }
 
-  // 2. suppliers (natural key: name)
-  const suppliers = {};
-  for (const s of SUPPLIERS) {
-    let row = await prisma.supplier.findFirst({ where: { name: s.name } });
-    const data = {
-      name: s.name,
-      nameEn: s.nameEn,
-      type: s.type,
-      phone: s.phone,
-      notes: s.notes,
-    };
-    if (!row) {
-      row = await prisma.supplier.create({ data });
-    } else {
-      row = await prisma.supplier.update({ where: { id: row.id }, data });
-    }
-    suppliers[s.key] = row;
-  }
+  // 2. one transaction — a failure rolls back everything
+  const result = await prisma.$transaction(async (tx) => {
+    const counts = { newAliases: 0, createdOrders: 0, ordersSkipped: false };
 
-  // 3. items (natural key: nameZh + category)
-  const items = {};
-  for (const it of ITEMS) {
-    let row = await prisma.item.findFirst({
-      where: { nameZh: it.nameZh, category: it.category },
-    });
-    const data = {
-      nameZh: it.nameZh,
-      nameEn: it.nameEn,
-      category: it.category,
-      baseUnit: it.baseUnit,
-      subcategoryId: it.subcategory ? subcats[it.subcategory].id : null,
-      defaultPurchaseUnit: it.defaultUnit,
-      defaultConversionFactor: it.defaultFactor,
-    };
-    if (!row) {
-      row = await prisma.item.create({ data });
-    } else {
-      row = await prisma.item.update({ where: { id: row.id }, data });
-    }
-    items[it.key] = row;
-  }
-
-  // 4. aliases (never steal an alias that already exists anywhere)
-  let newAliases = 0;
-  for (const it of ITEMS) {
-    for (const a of it.aliases) {
-      const aliasLower = a.trim().toLowerCase();
-      const exists = await prisma.itemAlias.findUnique({
-        where: { aliasLower },
+    // subcategories (natural key: category + nameZh)
+    const subcats = {};
+    for (const s of SUBCATEGORIES) {
+      let row = await tx.subcategory.findFirst({
+        where: { category: "SUPPLY", nameZh: s.nameZh },
       });
-      if (exists) continue;
-      await prisma.itemAlias.create({
-        data: { itemId: items[it.key].id, alias: a.trim(), aliasLower },
-      });
-      newAliases++;
+      if (!row) {
+        row = await tx.subcategory.create({
+          data: { nameZh: s.nameZh, nameEn: s.nameEn, category: "SUPPLY" },
+        });
+      } else {
+        row = await tx.subcategory.update({
+          where: { id: row.id },
+          data: { nameEn: s.nameEn },
+        });
+      }
+      subcats[s.key] = row;
     }
-  }
 
-  // 5. remembered conversion factors (upsert on the unique triple)
-  for (const [ik, sk, unit, factor] of FACTORS) {
-    await prisma.conversionFactor.upsert({
-      where: {
-        itemId_supplierId_purchaseUnit: {
+    // suppliers (natural key: name)
+    const suppliers = {};
+    for (const s of SUPPLIERS) {
+      let row = await tx.supplier.findFirst({ where: { name: s.name } });
+      const data = {
+        name: s.name,
+        nameEn: s.nameEn,
+        type: s.type,
+        phone: s.phone,
+        notes: s.notes,
+      };
+      if (!row) {
+        row = await tx.supplier.create({ data });
+      } else {
+        row = await tx.supplier.update({ where: { id: row.id }, data });
+      }
+      suppliers[s.key] = row;
+    }
+
+    // items (natural key: nameZh + category)
+    const items = {};
+    for (const it of ITEMS) {
+      let row = await tx.item.findFirst({
+        where: { nameZh: it.nameZh, category: it.category },
+      });
+      const data = {
+        nameZh: it.nameZh,
+        nameEn: it.nameEn,
+        category: it.category,
+        baseUnit: it.baseUnit,
+        subcategoryId: it.subcategory ? subcats[it.subcategory].id : null,
+        defaultPurchaseUnit: it.defaultUnit,
+        defaultConversionFactor: it.defaultFactor,
+      };
+      if (!row) {
+        row = await tx.item.create({ data });
+      } else {
+        row = await tx.item.update({ where: { id: row.id }, data });
+      }
+      items[it.key] = row;
+    }
+
+    // aliases (never steal an alias that already exists anywhere)
+    for (const it of ITEMS) {
+      for (const a of it.aliases) {
+        const aliasLower = a.trim().toLowerCase();
+        const exists = await tx.itemAlias.findUnique({ where: { aliasLower } });
+        if (exists) continue;
+        await tx.itemAlias.create({
+          data: { itemId: items[it.key].id, alias: a.trim(), aliasLower },
+        });
+        counts.newAliases++;
+      }
+    }
+
+    // remembered conversion factors (upsert on the unique triple)
+    for (const [ik, sk, unit, factor] of FACTORS) {
+      await tx.conversionFactor.upsert({
+        where: {
+          itemId_supplierId_purchaseUnit: {
+            itemId: items[ik].id,
+            supplierId: suppliers[sk].id,
+            purchaseUnit: unit,
+          },
+        },
+        update: { factor },
+        create: {
           itemId: items[ik].id,
           supplierId: suppliers[sk].id,
           purchaseUnit: unit,
-        },
-      },
-      update: { factor },
-      create: {
-        itemId: items[ik].id,
-        supplierId: suppliers[sk].id,
-        purchaseUnit: unit,
-        factor,
-      },
-    });
-  }
-
-  // 6. purchase orders — only while the table is empty (idempotent)
-  const orderCount = await prisma.purchaseOrder.count();
-  let createdOrders = 0;
-  if (orderCount === 0) {
-    for (const o of ORDERS) {
-      const lines = o.lines.map((l) => buildLine(l, items[l.item]));
-      const subtotal = r2(lines.reduce((sum, x) => sum + x.lineTotal, 0));
-      await prisma.purchaseOrder.create({
-        data: {
-          supplierId: suppliers[o.supplier].id,
-          orderDate: o.date,
-          source: "MANUAL",
-          deliveryFee: o.deliveryFee ?? 0,
-          otherFee: o.otherFee ?? 0,
-          feesNote: o.feesNote ?? null,
-          subtotal,
-          lines: { create: lines },
+          factor,
         },
       });
-      createdOrders++;
     }
-  }
+
+    // purchase orders — only while the table is empty (idempotent)
+    const orderCount = await tx.purchaseOrder.count();
+    if (orderCount === 0) {
+      for (const o of ORDERS) {
+        const lines = o.lines.map((l) => buildLine(l, o.supplier, items[l.item].id));
+        const subtotal = r2(lines.reduce((sum, x) => sum + x.lineTotal, 0));
+        await tx.purchaseOrder.create({
+          data: {
+            supplierId: suppliers[o.supplier].id,
+            orderDate: o.date,
+            source: "MANUAL",
+            deliveryFee: o.deliveryFee ?? 0,
+            otherFee: o.otherFee ?? 0,
+            feesNote: o.feesNote ?? null,
+            subtotal,
+            lines: { create: lines },
+          },
+        });
+        counts.createdOrders++;
+      }
+    } else {
+      counts.ordersSkipped = true;
+    }
+
+    return counts;
+  });
 
   console.log("Seed complete:");
   console.log(`  subcategories: ${SUBCATEGORIES.length}`);
   console.log(`  suppliers: ${SUPPLIERS.length}`);
-  console.log(`  items: ${ITEMS.length} (added ${newAliases} new aliases)`);
+  console.log(`  items: ${ITEMS.length} (added ${result.newAliases} new aliases)`);
   console.log(`  conversion factors: ${FACTORS.length}`);
-  if (createdOrders > 0) {
-    console.log(
-      `  purchase orders: created ${createdOrders} demo orders (~3 months)`
-    );
-  } else {
+  if (result.ordersSkipped) {
     console.log(
       "  purchase orders: skipped (orders already exist — demo data not duplicated)"
     );
+  } else {
+    console.log(`  purchase orders: created ${result.createdOrders} demo orders (~3 months)`);
   }
 }
 
-main()
-  .catch((e) => {
-    console.error(e);
-    process.exitCode = 1;
-  })
-  .finally(async () => {
-    await prisma.$disconnect();
-  });
+// run directly (prisma db seed / node prisma/seed.mjs), not when imported by tests
+const isEntry =
+  process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;
+if (isEntry) {
+  const prisma = new PrismaClient();
+  main(prisma)
+    .catch((e) => {
+      console.error(e);
+      process.exitCode = 1;
+    })
+    .finally(async () => {
+      await prisma.$disconnect();
+    });
+}
