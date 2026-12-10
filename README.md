@@ -18,21 +18,24 @@ docker compose up --build
 
 - App: http://localhost:3000
 - Health: http://localhost:3000/api/health → `{"status":"ok","database":"up"}`
+- The `migrate-1` container shows `Exited (0)` — that is expected: it is the
+  one-off migration step and exits successfully after applying migrations.
 - Stop: `docker compose down` (data in the `db_data` and `uploads` volumes
   survives down/up; `docker compose down -v` would delete it)
 
 ### Database commands
 
-Migrations are applied automatically when the app container starts.
+Migrations run automatically in the one-off `migrate` service whenever the
+stack starts with a rebuilt image.
 
 ```powershell
-# Seed the database with demo data (run while the stack is up)
+# Seed the database with demo data (one-off container with full node_modules)
 npm run docker:seed
 # ...which is shorthand for:
-docker compose exec app node prisma/seed.mjs
+docker compose run --rm migrate npm run db:seed
 
 # Apply migrations manually (optional, normally automatic)
-docker compose exec app node node_modules/prisma/build/index.js migrate deploy
+docker compose run --rm migrate
 ```
 
 ### Rebuild from scratch

@@ -9,7 +9,7 @@
     "lint": "eslint",
     "db:migrate": "prisma migrate deploy",
     "db:seed": "prisma db seed",
-    "docker:seed": "docker compose exec app node prisma/seed.mjs"
+    "docker:seed": "docker compose run --rm migrate npm run db:seed"
   },
   "prisma": {
     "seed": "node prisma/seed.mjs"

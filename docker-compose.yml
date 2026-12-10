@@ -21,14 +21,32 @@ services:
       timeout: 5s
       retries: 20
 
+  # One-off migration container with the FULL node_modules (Prisma CLI +
+  # all transitive deps). Runs `prisma migrate deploy`, then exits.
+  # It is re-run automatically whenever its image is rebuilt.
+  migrate:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: migrator
+    restart: "no"
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-florist}:${POSTGRES_PASSWORD:-florist}@db:5432/${POSTGRES_DB:-florist}?schema=public
+
   app:
     build:
       context: .
       dockerfile: Dockerfile
+      target: runner
     restart: unless-stopped
     depends_on:
       db:
         condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
     environment:
       # inside the compose network the database is reachable as `db`
       DATABASE_URL: postgresql://${POSTGRES_USER:-florist}:${POSTGRES_PASSWORD:-florist}@db:5432/${POSTGRES_DB:-florist}?schema=public
