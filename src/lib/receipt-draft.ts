@@ -56,6 +56,13 @@ export type Draft = {
   orderDate: string;
   currency: string;
   rate: string;
+  // rate provenance, filled by the review screen's month-start prefill:
+  // rateManual = the owner typed their own rate (never auto-clobbered),
+  // rateDate = publication date of the auto rate, rateWarning = offline /
+  // unavailable notice from the rate service.
+  rateManual: boolean;
+  rateDate: string | null;
+  rateWarning: string | null;
   deliveryFee: string;
   otherFee: string;
   receiptTotal: string | null;
@@ -152,6 +159,9 @@ export function draftFromExtraction(
         ? extraction.currency
         : baseCurrency,
     rate: "1",
+    rateManual: false,
+    rateDate: null,
+    rateWarning: null,
     deliveryFee: extraction.shippingFee ? String(extraction.shippingFee) : "",
     otherFee: extraction.otherFee ? String(extraction.otherFee) : "",
     receiptTotal:

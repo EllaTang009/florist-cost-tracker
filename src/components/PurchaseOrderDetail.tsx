@@ -124,6 +124,14 @@ export default function PurchaseOrderDetail({
           {!isBase && (
             <p className="text-xs text-zinc-500">
               {t("rate")}: 1 {order.currency} = {Number(order.exchangeRateToBase).toFixed(4)} {baseCurrency}
+              {order.rateSource === "manual" && (
+                <span className="ml-1 font-medium text-amber-600 dark:text-amber-400">({t("rateManual")})</span>
+              )}
+              {order.rateSource && order.rateSource !== "manual" && order.rateDate && (
+                <span className="ml-1">
+                  ({t("rateAutoInfo", { date: order.rateDate.slice(0, 10) })})
+                </span>
+              )}
             </p>
           )}
         </div>

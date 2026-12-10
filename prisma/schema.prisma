@@ -176,6 +176,14 @@ model PurchaseOrder {
   // (e.g. 1 CNY = 0.14 USD). Fixed at 1 when currency = base currency.
   currency          Currency @default(USD)
   exchangeRateToBase Decimal @default(1) @db.Decimal(12, 6)
+  // Where the rate came from: "auto" = official month-start reference rate
+  // (fetched from the ECB-based Frankfurter feed, cached per currency+month),
+  // "manual" = owner override (e.g. to match the actual card charge),
+  // "seed" = demo data. NULL = orders created before this existed.
+  rateSource  String?        @db.VarChar(16)
+  // Publication date of the rate (the most recent ECB business day on or
+  // before the 1st of the purchase month) — NULL for manual rates.
+  rateDate    DateTime?      @db.Date
   // Order-level extra costs (delivery, etc.) in the ORDER currency —
   // reported as a separate 'Fees' bucket, never mixed into per-item cost.
   deliveryFee Decimal        @default(0) @db.Decimal(12, 2)
@@ -203,6 +211,29 @@ model PurchaseOrder {
   receiptFiles ReceiptFile[]
 
   @@map("purchase_orders")
+}
+
+// Official reference exchange rates for the FIRST day of the purchase
+// month, cached per currency + month so every order in the same month uses
+// the same rate and the rate API is called at most once per currency per
+// month. Frankfurter (ECB reference rates) publishes on business days only —
+// when the 1st is a weekend/holiday the row's rateDate is the most recent
+// earlier publication. USD (base) orders never get rows: their rate is 1.
+model ExchangeRate {
+  id        Int      @id @default(autoincrement())
+  currency  Currency
+  // "YYYY-MM" — the purchase month this rate applies to
+  month     String   @db.VarChar(7)
+  // 1 unit of `currency` = rate units of the base currency
+  rate      Decimal  @db.Decimal(12, 6)
+  rateDate  DateTime @db.Date
+  // "auto" (fetched from Frankfurter) | "seed" (demo rates) — manual
+  // overrides live on the ORDER, never in this cache.
+  source    String   @default("auto") @db.VarChar(16)
+  fetchedAt DateTime @default(now()) @updatedAt
+
+  @@unique([currency, month])
+  @@map("exchange_rates")
 }
 
 // quantity x conversionFactor = baseQuantity (e.g. 3 BUNCH x 20 = 60 STEM).

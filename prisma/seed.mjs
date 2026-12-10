@@ -420,6 +420,9 @@ export async function main(prisma = new PrismaClient()) {
             source: "MANUAL",
             currency: o.currency,
             exchangeRateToBase: rate.toFixed(6),
+            // demo data keeps its fixed rates, marked as seed provenance
+            rateSource: o.currency === BASE_CURRENCY ? null : "seed",
+            rateDate: o.currency === BASE_CURRENCY ? null : new Date(Date.UTC(o.date.getUTCFullYear(), o.date.getUTCMonth(), 1, 12)),
             deliveryFee: totals.deliveryFee.toFixed(2),
             otherFee: totals.otherFee.toFixed(2),
             feesNote: o.feesNote ?? null,
@@ -436,6 +439,28 @@ export async function main(prisma = new PrismaClient()) {
     } else {
       counts.ordersSkipped = true;
     }
+
+    // demo exchange rates into the same cache the app uses (source "seed"),
+    // so reports/forms have rates even before the first real fetch
+    for (const r of [
+      { currency: "CNY", month: "2026-10", rate: "0.140500" },
+      { currency: "CNY", month: "2026-11", rate: "0.139800" },
+      { currency: "CNY", month: "2026-12", rate: "0.140800" },
+    ]) {
+      await tx.exchangeRate.upsert({
+        where: { currency_month: { currency: r.currency, month: r.month } },
+        // never clobber a rate the app already fetched (source "auto")
+        update: {},
+        create: {
+          currency: r.currency,
+          month: r.month,
+          rate: r.rate,
+          rateDate: new Date(`${r.month}-01T12:00:00Z`),
+          source: "seed",
+        },
+      });
+    }
+    counts.exchangeRates = 3;
 
     return counts;
   });

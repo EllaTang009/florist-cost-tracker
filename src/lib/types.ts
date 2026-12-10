@@ -89,6 +89,10 @@ export type PurchaseOrderDTO = {
   invoiceNumber: string | null;
   currency: string;
   exchangeRateToBase: string;
+  // rate provenance: "auto" (official month-start rate) | "manual" (owner
+  // override) | "seed" (demo data) | null (orders from before this existed)
+  rateSource: string | null;
+  rateDate: string | null; // publication date of the rate (YYYY-MM-DD ISO)
   deliveryFee: string;
   otherFee: string;
   feesNote: string | null;

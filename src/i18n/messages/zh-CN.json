@@ -293,9 +293,13 @@
     "factorHint": "1{unit} = {factor}{baseUnit}",
     "factorMissing": "需要系数",
     "missingFactorHelp": "该供应商的这个单位还没有记录换算系数——请咨询供应商或查看历史采购单。填入系数后保存，系统会记住，下次自动带出。",
-    "currency": "币种",
     "currencyHint": "本地市场用美元；淘宝订单用人民币，系统自动折算成美元。",
     "exchangeRate": "汇率（1{currency} = ?{base}）",
+    "rateManual": "手动汇率（自行填写）",
+    "rateAutoInfo": "官方月初汇率（{date} 发布）{source}",
+    "rateSeed": "· 演示数据",
+    "rateOffline": "汇率服务暂不可用——已使用最近一次缓存的汇率，请自行核对。",
+    "rateUnavailable": "无法获取官方汇率——请手动填写。",
     "ratePrefilled": "上次使用的汇率：{rate}",
     "orderSummary": "汇总",
     "previewNote": "预览随输入实时更新；保存时服务器会重新精确计算。",
@@ -347,7 +351,6 @@
     "colFees": "运费及其他",
     "colTotal": "合计",
     "subcatNone": "无子分类",
-    "exportCsv": "导出 CSV",
     "emptyReport": "该时间段内没有采购。",
     "months6": "近 6 个月",
     "months12": "近 12 个月",
@@ -355,7 +358,6 @@
     "historyPick": "选择商品…",
     "historyNote": "按采购月份统计的基本单位平均成本。",
     "historyBySupplier": "按供应商（同一时间段）",
-    "historyNoPurchases": "该时间段内没有此商品的采购。",
-    "loadingHint": "加载中…"
+    "historyNoPurchases": "该时间段内没有此商品的采购。"
   }
 }

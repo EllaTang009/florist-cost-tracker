@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { apiFetch, ApiClientError } from "@/lib/fetcher";
 import { errorMessage, displayName } from "@/lib/format";
 import { formatMoney, isCurrency, type Currency } from "@/lib/currency";
@@ -67,6 +67,14 @@ export default function PurchaseOrderForm({
   const [invoiceNumber, setInvoiceNumber] = useState("");
   const [currency, setCurrency] = useState<string>(baseCurrency);
   const [rate, setRate] = useState("1");
+  // rate provenance: auto = official month-start rate (prefilled), manual =
+  // the owner typed their own (e.g. to match the card charge). rateMeta
+  // carries the publication date + source behind the current auto prefill.
+  const [rateManual, setRateManual] = useState(false);
+  const [rateMeta, setRateMeta] = useState<{ rateDate: string | null; source: string } | null>(null);
+  const [rateWarning, setRateWarning] = useState<string | null>(null);
+  // mirror for the prefill effect (avoids refetching on every keystroke)
+  const rateManualRef = useRef(false);
   const [deliveryFee, setDeliveryFee] = useState("");
   const [otherFee, setOtherFee] = useState("");
   const [feesNote, setFeesNote] = useState("");
@@ -96,6 +104,13 @@ export default function PurchaseOrderForm({
           setInvoiceNumber(order.invoiceNumber ?? "");
           setCurrency(order.currency);
           setRate(Number(order.exchangeRateToBase).toFixed(6).replace(/0+$/, "").replace(/\.$/, ""));
+          setRateManual(order.rateSource === "manual");
+          rateManualRef.current = order.rateSource === "manual";
+          setRateMeta(
+            order.rateSource && order.rateSource !== "manual"
+              ? { rateDate: order.rateDate ? order.rateDate.slice(0, 10) : null, source: order.rateSource }
+              : null
+          );
           setDeliveryFee(Number(order.deliveryFee) === 0 ? "" : String(Number(order.deliveryFee)));
           setOtherFee(Number(order.otherFee) === 0 ? "" : String(Number(order.otherFee)));
           setFeesNote(order.feesNote ?? "");
@@ -125,31 +140,54 @@ export default function PurchaseOrderForm({
 
   const isBase = currency === baseCurrency;
 
-  // When the currency changes on a NEW order, prefill the last used rate.
+  // Prefill the official month-start rate for a NEW order whenever the
+  // currency or the purchase month changes (never in edit mode — an existing
+  // order keeps the rate it was saved with). Manual edits by the owner are
+  // kept: prefill only fills an untouched field.
   useEffect(() => {
     if (orderId || !loaded || !hydrated) return;
+    // USD (base) orders are not converted; the currency select and supplier
+    // handlers reset the rate when switching back to the base currency
     if (currency === baseCurrency) return;
+    const month = orderDate.slice(0, 7);
     let live = true;
-    apiFetch<{ rate: string | null }>(
-      `/api/purchase-orders/prefill-rate?currency=${encodeURIComponent(currency)}`
+    apiFetch<{ rate: number | null; rateDate: string | null; source: string; warning: string | null }>(
+      `/api/fx?currency=${encodeURIComponent(currency)}&month=${encodeURIComponent(month)}`
     )
       .then((d) => {
-        if (live && d.rate) setRate(Number(d.rate).toFixed(4));
+        if (!live) return;
+        setRateMeta({ rateDate: d.rateDate, source: d.source });
+        setRateWarning(d.warning);
+        if (d.rate != null && !rateManualRef.current) {
+          // prefill only fills a field the owner has not typed into
+          setRate(Number(d.rate).toFixed(6).replace(/0+$/, "").replace(/\.$/, ""));
+        }
       })
-      .catch(() => undefined);
+      .catch(() => {
+        if (live) setRateWarning("UNAVAILABLE");
+      });
     return () => {
       live = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currency, loaded, hydrated, orderId]);
+  }, [currency, orderDate.slice(0, 7), loaded, hydrated, orderId]);
 
   function onSupplierChange(value: string) {
     setSupplierId(value);
     const s = suppliers.find((x) => x.id === Number(value));
     if (s && s.defaultCurrency && isCurrency(s.defaultCurrency)) {
       setCurrency(s.defaultCurrency);
-      if (s.defaultCurrency === baseCurrency) setRate("1");
+      if (s.defaultCurrency === baseCurrency) resetRateToBase();
     }
+  }
+
+  // switching to the base currency: rate fixed at 1, no provenance, no warning
+  function resetRateToBase() {
+    setRate("1");
+    setRateManual(false);
+    rateManualRef.current = false;
+    setRateMeta(null);
+    setRateWarning(null);
   }
 
   function unitsFor(item: ItemDTO | null): string[] {
@@ -246,6 +284,8 @@ export default function PurchaseOrderForm({
         invoiceNumber: invoiceNumber.trim() || null,
         currency,
         exchangeRateToBase: isBase ? 1 : rate,
+        rateSource: isBase ? null : rateManual ? "manual" : (rateMeta?.source ?? "manual"),
+        rateDate: isBase || rateManual ? null : (rateMeta?.rateDate ?? null),
         deliveryFee: deliveryFee || 0,
         otherFee: otherFee || 0,
         feesNote: feesNote || null,
@@ -315,7 +355,7 @@ export default function PurchaseOrderForm({
               value={currency}
               onChange={(e) => {
                 setCurrency(e.target.value);
-                if (e.target.value === baseCurrency) setRate("1");
+                if (e.target.value === baseCurrency) resetRateToBase();
               }}
             >
               {isCurrency(currency) ? null : <option value={currency}>{currency}</option>}
@@ -335,8 +375,28 @@ export default function PurchaseOrderForm({
               min="0"
               value={rate}
               required
-              onChange={(e) => setRate(e.target.value)}
+              onChange={(e) => {
+                setRate(e.target.value);
+                setRateManual(true);
+                rateManualRef.current = true;
+              }}
             />
+            {rateManual ? (
+              <p className="mt-1 text-xs font-medium text-amber-600 dark:text-amber-400">{t("rateManual")}</p>
+            ) : rateMeta ? (
+              <p className="mt-1 text-xs text-zinc-500">
+                {t("rateAutoInfo", {
+                  date: rateMeta.rateDate ?? "",
+                  source: rateMeta.source === "seed" ? t("rateSeed") : "",
+                })}
+              </p>
+            ) : null}
+            {rateWarning === "OFFLINE_FALLBACK" && (
+              <p className="mt-1 text-xs text-amber-600 dark:text-amber-400">{t("rateOffline")}</p>
+            )}
+            {rateWarning === "UNAVAILABLE" && (
+              <p className="mt-1 text-xs text-amber-600 dark:text-amber-400">{t("rateUnavailable")}</p>
+            )}
           </div>
         )}
       </div>

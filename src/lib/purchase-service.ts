@@ -171,6 +171,24 @@ async function createOrUpdateOrder(
     totalBase: totals.totalBase.toFixed(2),
   };
 
+  // Rate provenance rides with the payload: create always writes it, edit
+  // only when the payload carries it (same rule as the invoice number —
+  // editing an order elsewhere must not silently rewrite rate history).
+  const rateWrite = (forCreate: boolean) => {
+    if (forCreate) {
+      return {
+        rateSource: input.rateSource ?? null,
+        rateDate: input.rateDate ? new Date(`${input.rateDate}T12:00:00Z`) : null,
+      };
+    }
+    return {
+      ...(input.rateSource !== undefined ? { rateSource: input.rateSource || null } : {}),
+      ...(input.rateDate !== undefined
+        ? { rateDate: input.rateDate ? new Date(`${input.rateDate}T12:00:00Z`) : null }
+        : {}),
+    };
+  };
+
   // Edit (orderId set) must NOT touch the scan provenance: source stays
   // what it was, the invoice number survives unless the payload carries a
   // new one, and receipt links are only ever set by the confirm flow.
@@ -180,11 +198,13 @@ async function createOrUpdateOrder(
         ...(input.invoiceNumber !== undefined
           ? { invoiceNumber: input.invoiceNumber || null }
           : {}),
+        ...rateWrite(false),
       }
     : {
         ...orderData,
         invoiceNumber: input.invoiceNumber || null,
         source: input.source,
+        ...rateWrite(true),
       };
 
   const lineData = computed.map((c, i) => ({

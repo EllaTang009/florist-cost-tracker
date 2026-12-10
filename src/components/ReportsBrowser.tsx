@@ -17,7 +17,6 @@ import {
 import { apiFetch, ApiClientError } from "@/lib/fetcher";
 import { displayName, errorMessage } from "@/lib/format";
 import { formatMoney, type Currency } from "@/lib/currency";
-import { downloadCSV, toCSV } from "@/lib/csv";
 import type {
   ByCategoryReport,
   ByItemRow,
@@ -195,29 +194,11 @@ function Preset({ onClick, children }: { onClick: () => void; children: React.Re
 
 // ---------- shared shells ----------
 
-function TableShell({
-  title,
-  onExport,
-  children,
-}: {
-  title: string;
-  onExport?: () => void;
-  children: React.ReactNode;
-}) {
-  const t = useTranslations("reports");
+function TableShell({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <div className="mt-4 overflow-x-auto rounded-xl border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-950">
       <div className="flex items-center justify-between px-4 pt-3">
         <p className="text-xs font-medium uppercase tracking-wide text-zinc-500">{title}</p>
-        {onExport && (
-          <button
-            type="button"
-            onClick={onExport}
-            className="rounded-full border border-zinc-300 px-3 py-1 text-xs text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800"
-          >
-            {t("exportCsv")}
-          </button>
-        )}
       </div>
       <div className="mt-2 pb-1">{children}</div>
     </div>
@@ -322,35 +303,6 @@ function ItemsTab({
     );
   }
 
-  function exportCsv() {
-    if (!sorted) return;
-    const csv = toCSV(
-      [
-        t("colItem"),
-        t("colCategory"),
-        t("colSubcategory"),
-        t("colQty"),
-        t("colSpend"),
-        t("colSpendCny"),
-        t("colAvg"),
-        t("colPurchases"),
-      ],
-      sorted.map((r) => [
-        displayName(locale, r),
-        t(r.category === "FLOWER" ? "cat_FLOWER" : "cat_SUPPLY"),
-        r.subcategoryId
-          ? displayName(locale, { nameZh: r.subcategoryNameZh, nameEn: r.subcategoryNameEn })
-          : "",
-        Number(r.qty.toFixed(2)),
-        r.spend.toFixed(2),
-        r.spendCny ? r.spendCny.toFixed(2) : "",
-        r.avg.toFixed(4),
-        r.purchases,
-      ])
-    );
-    downloadCSV(`items-${from}_${to}.csv`, csv);
-  }
-
   return (
     <div>
       <div className="mt-4 flex flex-wrap items-center gap-3">
@@ -383,10 +335,7 @@ function ItemsTab({
       </div>
 
       {error && <p className="mt-4 text-sm text-red-600 dark:text-red-400">{error}</p>}
-      <TableShell
-        title={`${t("tabItems")} · ${monthLabel(from)} – ${monthLabel(to)}`}
-        onExport={sorted?.length ? exportCsv : undefined}
-      >
+      <TableShell title={`${t("tabItems")} · ${monthLabel(from)} – ${monthLabel(to)}`}>
         <table className="w-full text-left text-sm">
           <thead className="border-b border-zinc-200 text-xs text-zinc-500 dark:border-zinc-800">
             <tr>
@@ -456,24 +405,6 @@ function CategoriesTab({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [from, to]);
 
-  function exportCsv() {
-    if (!report) return;
-    const csv = toCSV(
-      [t("colCategory"), t("colSpend")],
-      [
-        [t("cat_FLOWER"), report.flower.toFixed(2)],
-        [t("cat_SUPPLY"), report.supply.toFixed(2)],
-        ...report.subcategories.map((s): [string, string] => [
-          s.id ? displayName(locale, s) : t("subcatNone"),
-          s.spend.toFixed(2),
-        ]),
-        [t("colFees"), report.fees.toFixed(2)],
-        [t("colTotal"), report.total.toFixed(2)],
-      ]
-    );
-    downloadCSV(`categories-${from}_${to}.csv`, csv);
-  }
-
   return (
     <div>
       {error && <p className="mt-4 text-sm text-red-600 dark:text-red-400">{error}</p>}
@@ -485,10 +416,7 @@ function CategoriesTab({
             <Card label={t("colFees")} value={money(report.fees)} />
             <Card label={t("colTotal")} value={money(report.total)} strong />
           </div>
-          <TableShell
-            title={`${t("tabCategories")} · ${monthLabel(from)} – ${monthLabel(to)}`}
-            onExport={exportCsv}
-          >
+          <TableShell title={`${t("tabCategories")} · ${monthLabel(from)} – ${monthLabel(to)}`}>
             <table className="w-full text-left text-sm">
               <thead className="border-b border-zinc-200 text-xs uppercase tracking-wide text-zinc-500 dark:border-zinc-800">
                 <tr>
@@ -542,29 +470,10 @@ function SuppliersTab({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [from, to]);
 
-  function exportCsv() {
-    if (!rows) return;
-    const csv = toCSV(
-      [t("colSupplier"), t("colSpend"), t("colSpendCny"), t("colShare"), t("colOrders"), t("colSavings")],
-      rows.map((r) => [
-        displayName(locale, r),
-        r.spend.toFixed(2),
-        r.spendCny ? r.spendCny.toFixed(2) : "",
-        `${r.share.toFixed(1)}%`,
-        r.orders,
-        r.savings.toFixed(2),
-      ])
-    );
-    downloadCSV(`suppliers-${from}_${to}.csv`, csv);
-  }
-
   return (
     <div>
       {error && <p className="mt-4 text-sm text-red-600 dark:text-red-400">{error}</p>}
-      <TableShell
-        title={`${t("tabSuppliers")} · ${monthLabel(from)} – ${monthLabel(to)}`}
-        onExport={rows?.length ? exportCsv : undefined}
-      >
+      <TableShell title={`${t("tabSuppliers")} · ${monthLabel(from)} – ${monthLabel(to)}`}>
         <table className="w-full text-left text-sm">
           <thead className="border-b border-zinc-200 text-xs uppercase tracking-wide text-zinc-500 dark:border-zinc-800">
             <tr>
@@ -617,15 +526,6 @@ function TrendTab({ to, money, monthLabel }: { to: string; money: Money; monthLa
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [months, to]);
 
-  function exportCsv() {
-    if (!rows) return;
-    const csv = toCSV(
-      [t("colMonth"), t("cat_FLOWER"), t("cat_SUPPLY"), t("colFees"), t("colTotal")],
-      rows.map((r) => [r.month, r.flower.toFixed(2), r.supply.toFixed(2), r.fees.toFixed(2), r.total.toFixed(2)])
-    );
-    downloadCSV(`trend-${months}m.csv`, csv);
-  }
-
   return (
     <div>
       {error && <p className="mt-4 text-sm text-red-600 dark:text-red-400">{error}</p>}
@@ -668,7 +568,7 @@ function TrendTab({ to, money, monthLabel }: { to: string; money: Money; monthLa
         </div>
       )}
       {rows && rows.length > 0 && (
-        <TableShell title={t("tabTrend")} onExport={exportCsv}>
+        <TableShell title={t("tabTrend")}>
           <table className="w-full text-left text-sm">
             <thead className="border-b border-zinc-200 text-xs uppercase tracking-wide text-zinc-500 dark:border-zinc-800">
               <tr>
@@ -732,21 +632,6 @@ function HistoryTab({ to, money, monthLabel, locale }: { to: string; money: Mone
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [itemId, months, to]);
-
-  function exportCsv() {
-    if (!report) return;
-    const csv = toCSV(
-      [t("colMonth"), t("colQty"), t("colSpend"), t("colAvg"), t("colAvgCny")],
-      report.months.map((m) => [
-        m.month,
-        Number(m.qty.toFixed(2)),
-        m.spend.toFixed(2),
-        m.avg.toFixed(4),
-        m.avgCny != null ? m.avgCny.toFixed(4) : "",
-      ])
-    );
-    downloadCSV(`history-${report.item.id}-${months}m.csv`, csv);
-  }
 
   return (
     <div>
@@ -812,10 +697,7 @@ function HistoryTab({ to, money, monthLabel, locale }: { to: string; money: Mone
             <p className="mt-2 text-center text-xs text-zinc-400">{t("historyNote")}</p>
           </div>
 
-          <TableShell
-            title={`${t("tabHistory")} · ${displayName(locale, report.item)}`}
-            onExport={exportCsv}
-          >
+          <TableShell title={`${t("tabHistory")} · ${displayName(locale, report.item)}`}>
             <div className="overflow-x-auto">
               <table className="w-full text-left text-sm">
                 <thead className="border-b border-zinc-200 text-xs uppercase tracking-wide text-zinc-500 dark:border-zinc-800">

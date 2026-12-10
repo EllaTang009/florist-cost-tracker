@@ -173,7 +173,13 @@ export default function PurchasesBrowser({ baseCurrency }: { baseCurrency: strin
                 <td className="px-4 py-3">
                   {o.currency}
                   {o.currency !== baseCurrency && (
-                    <span className="ml-1 text-xs text-zinc-500">@ {Number(o.exchangeRateToBase).toFixed(4)}</span>
+                    <span
+                      className="ml-1 text-xs text-zinc-500"
+                      title={o.rateSource === "manual" ? t("rateManual") : o.rateDate ?? undefined}
+                    >
+                      @ {Number(o.exchangeRateToBase).toFixed(4)}
+                      {o.rateSource === "manual" ? " *" : ""}
+                    </span>
                   )}
                 </td>
                 <td className="px-4 py-3 font-medium">

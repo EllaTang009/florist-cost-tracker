@@ -25,6 +25,24 @@ test("bunch-to-stem conversion: 3 bunches x 20 = 60 stems", () => {
   assert.equal(r.line.costPerBaseUnitBase.toFixed(4), "1.6000");
 });
 
+test("real invoice line: 2 bunches x $40.50, 20 stems per bunch", () => {
+  // The price is per PURCHASE unit (per bunch), never per stem:
+  //   lineTotal      = quantity x unitPrice          = 2 x 40.50 = 81.00
+  //   lineTotalBase  = lineTotal x exchangeRate      = 81.00 x 1 = 81.00 (USD, no conversion)
+  //   baseQuantity   = quantity x conversionFactor   = 2 x 20    = 40 stems
+  //   cost/stem      = lineTotalBase / baseQuantity  = 81.00 / 40 = 2.025 -> shows as $2.03
+  const r = computeLine(
+    { quantity: 2, purchaseUnit: "BUNCH", conversionFactor: 20, unitPrice: 40.5 },
+    CTX_USD
+  );
+  assert.equal(r.ok, true);
+  assert.equal(r.line.lineTotal.toFixed(2), "81.00");
+  assert.equal(r.line.baseQuantity.toFixed(3), "40.000");
+  assert.equal(r.line.lineTotalBase.toFixed(2), "81.00");
+  assert.equal(r.line.costPerBaseUnitBase.toFixed(4), "2.0250");
+  assert.equal(r.line.costPerBaseUnitBase.toFixed(2), "2.03"); // display rounding
+});
+
 test("unit price only: line total is derived", () => {
   const r = computeLine(
     { quantity: 2.5, purchaseUnit: "BUNCH", conversionFactor: 10, unitPrice: 12.5 },

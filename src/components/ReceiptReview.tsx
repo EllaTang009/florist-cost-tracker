@@ -145,6 +145,44 @@ export default function ReceiptReview({
     setDrafts((prev) => prev.map((d, i) => (i === index ? { ...d, ...patch } : d)));
   }
 
+  // Prefill the official month-start rate for one draft (CNY receipts).
+  // Called when drafts load and whenever the currency or purchase month
+  // changes. Never overrides a rate the owner typed (rateManual).
+  function prefillRate(index: number, d: Draft) {
+    if (d.currency === baseCurrency) return;
+    apiFetch<{ rate: number | null; rateDate: string | null; source: string; warning: string | null }>(
+      `/api/fx?currency=${encodeURIComponent(d.currency)}&month=${encodeURIComponent(d.orderDate.slice(0, 7))}`
+    )
+      .then((res) => {
+        setDrafts((prev) =>
+          prev.map((dd, i) =>
+            i === index
+              ? {
+                  ...dd,
+                  rate:
+                    !dd.rateManual && res.rate != null
+                      ? Number(res.rate).toFixed(6).replace(/0+$/, "").replace(/\.$/, "")
+                      : dd.rate,
+                  rateDate: dd.rateManual ? dd.rateDate : res.rateDate,
+                  rateWarning: res.warning,
+                }
+              : dd
+          )
+        );
+      })
+      .catch(() => {
+        setDrafts((prev) =>
+          prev.map((dd, i) => (i === index ? { ...dd, rateWarning: "UNAVAILABLE" } : dd))
+        );
+      });
+  }
+
+  // Prefill once per draft when the review loads.
+  useEffect(() => {
+    drafts.forEach((d, i) => prefillRate(i, d));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [drafts.length]);
+
   function patchLine(draftIndex: number, key: number, patch: Partial<DraftLine>) {
     setDrafts(
       (prev) =>
@@ -308,6 +346,15 @@ export default function ReceiptReview({
             orderDate: draft.orderDate,
             currency: draft.currency,
             exchangeRateToBase: draft.currency === baseCurrency ? 1 : draft.rate,
+            rateSource:
+              draft.currency === baseCurrency
+                ? null
+                : draft.rateManual
+                  ? "manual"
+                  : draft.rateDate
+                    ? "auto"
+                    : "manual",
+            rateDate: draft.currency === baseCurrency || draft.rateManual ? null : draft.rateDate,
             invoiceNumber: draft.invoiceNumber.trim() || null,
             deliveryFee: draft.deliveryFee || 0,
             otherFee: draft.otherFee || 0,
@@ -543,7 +590,13 @@ export default function ReceiptReview({
                   type="date"
                   className={input}
                   value={draft.orderDate}
-                  onChange={(e) => patchDraft(tab, { orderDate: e.target.value })}
+                  onChange={(e) => {
+                    const prevMonth = draft.orderDate.slice(0, 7);
+                    const nextMonth = e.target.value.slice(0, 7);
+                    patchDraft(tab, { orderDate: e.target.value });
+                    // a new purchase month may need a different month-start rate
+                    if (e.target.value && nextMonth !== prevMonth) prefillRate(tab, { ...draft, orderDate: e.target.value });
+                  }}
                 />
               </div>
               <div>
@@ -551,12 +604,17 @@ export default function ReceiptReview({
                 <select
                   className={input}
                   value={draft.currency}
-                  onChange={(e) =>
+                  onChange={(e) => {
+                    const next = e.target.value;
                     patchDraft(tab, {
-                      currency: e.target.value,
-                      rate: e.target.value === baseCurrency ? "1" : draft.rate,
-                    })
-                  }
+                      currency: next,
+                      rate: next === baseCurrency ? "1" : draft.rate,
+                      rateManual: false,
+                      rateDate: null,
+                      rateWarning: null,
+                    });
+                    if (next !== baseCurrency) prefillRate(tab, { ...draft, currency: next });
+                  }}
                 >
                   <option value="USD">USD ($)</option>
                   <option value="CNY">CNY (¥)</option>
@@ -573,8 +631,21 @@ export default function ReceiptReview({
                     step="0.000001"
                     min="0"
                     value={draft.rate}
-                    onChange={(e) => patchDraft(tab, { rate: e.target.value })}
+                    onChange={(e) => patchDraft(tab, { rate: e.target.value, rateManual: true, rateDate: null })}
                   />
+                  {draft.rateManual ? (
+                    <p className="mt-1 text-xs font-medium text-amber-600 dark:text-amber-400">
+                      {tp("rateManual")}
+                    </p>
+                  ) : draft.rateDate ? (
+                    <p className="mt-1 text-xs text-zinc-500">{tp("rateAutoInfo", { date: draft.rateDate })}</p>
+                  ) : null}
+                  {draft.rateWarning === "OFFLINE_FALLBACK" && (
+                    <p className="mt-1 text-xs text-amber-600 dark:text-amber-400">{tp("rateOffline")}</p>
+                  )}
+                  {draft.rateWarning === "UNAVAILABLE" && (
+                    <p className="mt-1 text-xs text-amber-600 dark:text-amber-400">{tp("rateUnavailable")}</p>
+                  )}
                 </div>
               )}
               <div>

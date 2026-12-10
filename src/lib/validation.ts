@@ -151,6 +151,15 @@ export const purchaseOrderInputSchema = z
     source: z.enum(["MANUAL", "IMPORT", "AI"]).default("MANUAL"),
     currency: currencySchema,
     exchangeRateToBase: z.coerce.number().positive(),
+    // where the rate came from: auto = official month-start rate (with its
+    // publication date), manual = owner override, seed = demo data.
+    // Omitted on edit = keep what the order already has.
+    rateSource: z.enum(["auto", "manual", "seed"]).nullable().optional(),
+    rateDate: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/, "YYYY-MM-DD")
+      .nullable()
+      .optional(),
     deliveryFee: z.coerce.number().nonnegative().default(0),
     otherFee: z.coerce.number().nonnegative().default(0),
     feesNote: z.string().trim().nullable().optional(),

@@ -295,6 +295,11 @@
     "missingFactorHelp": "No factor is remembered for this supplier and unit — ask the supplier or check a past purchase. Saving keeps the line and stores the factor once you enter it.",
     "currencyHint": "Local suppliers pay USD; Taobao orders are in CNY and convert to USD automatically.",
     "exchangeRate": "Exchange rate (1 {currency} = ? {base})",
+    "rateManual": "Manual rate (entered by hand)",
+    "rateAutoInfo": "Official month-start rate (published {date}) {source}",
+    "rateSeed": "· demo data",
+    "rateOffline": "Rate service unreachable — using the last cached rate. Please double-check it.",
+    "rateUnavailable": "Could not fetch the official rate — please enter the rate by hand.",
     "ratePrefilled": "Last used rate: {rate}",
     "orderSummary": "Summary",
     "previewNote": "The preview updates as you type; exact amounts are recalculated on the server when you save.",
@@ -346,7 +351,6 @@
     "colFees": "Fees",
     "colTotal": "Total",
     "subcatNone": "No subcategory",
-    "exportCsv": "Export CSV",
     "emptyReport": "No purchases in this range.",
     "months6": "6 months",
     "months12": "12 months",
@@ -354,7 +358,6 @@
     "historyPick": "Pick an item…",
     "historyNote": "Average cost per base unit by purchase month.",
     "historyBySupplier": "By supplier (same range)",
-    "historyNoPurchases": "No purchases of this item in the range.",
-    "loadingHint": "Loading…"
+    "historyNoPurchases": "No purchases of this item in the range."
   }
 }
