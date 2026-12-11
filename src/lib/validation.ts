@@ -228,8 +228,10 @@ export const saleLineInputSchema = z.object({
 export const saleInputSchema = z.object({
   saleDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "YYYY-MM-DD"),
   productId: z.coerce.number().int().positive(),
+  // which size was sold (recipe + price live on the variant)
+  productVariantId: z.coerce.number().int().positive(),
   quantity: z.coerce.number().positive(),
-  // actual price per product; omitted = the product's default price
+  // actual price per product; omitted = the variant's current price
   unitPrice: z.coerce.number().nonnegative().nullable().optional(),
   note: z.string().trim().nullable().optional(),
   lines: z.array(saleLineInputSchema).optional(),

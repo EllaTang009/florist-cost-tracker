@@ -10,6 +10,7 @@ export async function GET(request: Request) {
     const sales = await prisma.sale.findMany({
       include: {
         product: { select: { nameZh: true, nameEn: true } },
+        variant: { select: { id: true, title: true } },
         lines: { include: { item: true }, orderBy: { id: "asc" } },
       },
       orderBy: [{ saleDate: "desc" }, { id: "desc" }],

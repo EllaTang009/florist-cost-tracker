@@ -229,27 +229,55 @@ export type ProductLineDTO = {
   item: { nameZh: string | null; nameEn: string | null; baseUnit: string };
 };
 
+// One size of a product ("Medium"/"Large"/"Standard"); the recipe and the
+// price live here. needsRecipe = no recipe lines yet.
+export type ProductVariantDTO = {
+  id: number;
+  title: string;
+  price: number;
+  compareAtPrice: number | null;
+  available: boolean;
+  isActive: boolean;
+  shopifyVariantId: string | null;
+  lines: ProductLineDTO[];
+  recipeCost: number | null; // null when an ingredient was never purchased
+  margin: number | null;
+  marginPct: number | null;
+  needsRecipe: boolean;
+};
+
 export type ProductDTO = {
   id: number;
   nameZh: string | null;
   nameEn: string | null;
   defaultPrice: number;
   isActive: boolean;
+  shopifyId: string | null;
+  handle: string | null;
+  productUrl: string | null;
+  imageUrl: string | null;
+  description: string | null;
+  lastSyncedAt: string | null;
   photo: PhotoDTO | null;
-  lines: ProductLineDTO[];
+  variants: ProductVariantDTO[];
 };
 
-// List row with the recipe cost priced at the current average item costs.
-export type ProductListRow = {
-  id: number;
-  nameZh: string | null;
+// Catalog entry mapped from the website (Shopify products.json).
+export type ShopCatalogEntry = {
+  shopifyId: string;
+  handle: string;
+  productUrl: string;
   nameEn: string | null;
-  defaultPrice: number;
-  isActive: boolean;
-  photo: PhotoDTO | null;
-  recipeCost: number | null; // null when an ingredient was never purchased
-  margin: number | null;
-  marginPct: number | null;
+  nameZh: string | null;
+  imageUrl: string | null;
+  description: string | null;
+  variants: {
+    shopifyVariantId: string;
+    title: string;
+    price: number;
+    compareAtPrice: number | null;
+    available: boolean;
+  }[];
 };
 
 export type SaleLineDTO = {
@@ -264,7 +292,9 @@ export type SaleDTO = {
   id: number;
   saleDate: string;
   productId: number;
+  productVariantId: number;
   product: { nameZh: string | null; nameEn: string | null };
+  variant: { id: number; title: string };
   quantity: number;
   unitPrice: number;
   revenue: number;

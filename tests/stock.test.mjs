@@ -16,7 +16,7 @@ import { prisma } from "./setup.mjs";
 // dynamic imports — setup.mjs registered the alias hook and pointed
 // DATABASE_URL at the test database before these modules load
 const { createPurchaseOrder } = await import("../src/lib/purchase-service.ts");
-const { createProduct, productCostRows } = await import("../src/lib/product-service.ts");
+const { createProduct, variantCostRows } = await import("../src/lib/product-service.ts");
 const { createSale } = await import("../src/lib/sale-service.ts");
 const { createStocktake, updateStocktake } = await import("../src/lib/stocktake-service.ts");
 const { itemStockInfo, stockRows } = await import("../src/lib/stock.ts");
@@ -71,7 +71,7 @@ test("WAC, sale consumption, COGS snapshot, wastage, stocktake", async () => {
     assert.equal(ribbonInfo.stock, 100);
     assert.ok(Math.abs(ribbonInfo.avgCost - 2.0) < 1e-6);
 
-    // ---- recipe cost prices at the current average ----
+    // ---- recipe cost prices at the current average (per variant) ----
     const product = await createProduct({
       nameZh: `测试花束 ${MARK}`, nameEn: "Test Bouquet", defaultPrice: 80,
       lines: [
@@ -80,9 +80,12 @@ test("WAC, sale consumption, COGS snapshot, wastage, stocktake", async () => {
       ],
     });
     productId = product.id;
-    assert.equal(Number(product.defaultPrice), 80);
-    const costs = await productCostRows(prisma);
-    const c = costs.get(product.id);
+    const variant = product.variants[0]; // hand-made products get "Standard"
+    assert.equal(variant.title, "Standard");
+    assert.equal(Number(variant.price), 80);
+    assert.equal(variant.lines.length, 2);
+    const costs = await variantCostRows(prisma);
+    const c = costs.get(variant.id);
     // 10 × 0.566667 (=5.6667) + 1.5 × 2.00 (=3.00) → 8.6667
     assert.ok(Math.abs(c.recipeCost - (10 * (34 / 60) + 1.5 * 2)) < 1e-4);
     assert.ok(Math.abs(c.margin - (80 - c.recipeCost)) < 1e-4);
@@ -100,7 +103,7 @@ test("WAC, sale consumption, COGS snapshot, wastage, stocktake", async () => {
 
     // ---- sale consumes stock and snapshots COGS ----
     const { sale, warnings } = await createSale({
-      saleDate: "2030-02-10", productId: product.id, quantity: 2, unitPrice: 80,
+      saleDate: "2030-02-10", productId: product.id, productVariantId: variant.id, quantity: 2, unitPrice: 80,
     });
     saleIds.push(sale.id);
     assert.equal(warnings.length, 0);
@@ -123,7 +126,7 @@ test("WAC, sale consumption, COGS snapshot, wastage, stocktake", async () => {
 
     // ---- negative stock is allowed but warned ----
     const bad = await createSale({
-      saleDate: "2030-02-21", productId: product.id, quantity: 10, unitPrice: 80,
+      saleDate: "2030-02-21", productId: product.id, productVariantId: variant.id, quantity: 10, unitPrice: 80,
     });
     assert.equal(bad.warnings.length, 1);
     assert.equal(bad.warnings[0].itemId, rose.id);
@@ -133,7 +136,7 @@ test("WAC, sale consumption, COGS snapshot, wastage, stocktake", async () => {
     await assert.rejects(
       () =>
         createSale({
-          saleDate: "2030-02-21", productId: product.id, quantity: 1,
+          saleDate: "2030-02-21", productId: product.id, productVariantId: variant.id, quantity: 1,
           lines: [{ itemId: rose.id, quantity: 10.5 }],
         }),
       (err) => err instanceof ApiError && err.code === "RECIPE_WHOLE"
@@ -193,8 +196,7 @@ test("WAC, sale consumption, COGS snapshot, wastage, stocktake", async () => {
       await prisma.sale.deleteMany({ where: { id: sid } });
     }
     if (productId != null) {
-      await prisma.productLine.deleteMany({ where: { productId: productId } });
-      await prisma.product.deleteMany({ where: { id: productId } });
+      await prisma.product.deleteMany({ where: { id: productId } }); // cascades variants + recipe lines
     }
     await prisma.wastage.deleteMany({ where: { itemId: { in: [rose.id, ribbon.id, paper.id] } } });
     await prisma.conversionFactor.deleteMany({ where: { itemId: { in: [rose.id, ribbon.id, paper.id] } } });

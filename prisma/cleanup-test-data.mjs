@@ -162,7 +162,7 @@ try {
       where: { id: { in: receiptFiles.map((f) => f.id) } },
     }),
     db.photo.deleteMany({ where: { id: { in: photos.map((p) => p.id) } } }),
-    db.productLine.deleteMany({ where: { productId: { in: [...productIds] } } }),
+    // product variants + their recipe lines cascade with the product
     db.product.deleteMany({ where: { id: { in: [...productIds] } } }),
     db.itemAlias.deleteMany({ where: { itemId: { in: [...itemIds] } } }),
     db.conversionFactor.deleteMany({

@@ -2,29 +2,42 @@
 
 import { useLocale, useTranslations } from "next-intl";
 import Image from "next/image";
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { apiFetch, ApiClientError } from "@/lib/fetcher";
-import { displayName, errorMessage } from "@/lib/format";
+import { displayName, errorMessage, formatDate } from "@/lib/format";
 import { formatMoney, type Currency } from "@/lib/currency";
 import { factorMustBeInteger } from "@/lib/units";
 import type { Unit } from "@prisma/client";
-import type { ItemDTO, ProductDTO, ProductListRow, StockRow } from "@/lib/types";
+import type {
+  ItemDTO,
+  ProductDTO,
+  ProductVariantDTO,
+  ShopCatalogEntry,
+} from "@/lib/types";
 
 const input =
   "rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100";
 const label = "block text-sm font-medium text-zinc-700 dark:text-zinc-300";
+const btnPrimary =
+  "rounded-full bg-zinc-900 px-4 py-2 text-sm font-medium text-white hover:bg-zinc-700 disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-300";
+const btnGhost =
+  "rounded-full border border-zinc-300 px-6 py-2 text-sm text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800";
 
+type ProductRow = ProductDTO & { variants: (ProductVariantDTO & { recipeCost: number | null; margin: number | null; marginPct: number | null; needsRecipe: boolean })[] };
 type DraftLine = { itemId: number; quantity: string };
 
-const emptyForm = {
-  nameZh: "",
-  nameEn: "",
-  defaultPrice: "",
-  photoId: null as number | null,
-  photoUrl: null as string | null,
-  isActive: true,
-  lines: [] as DraftLine[],
+type SyncResult = {
+  updated: number;
+  imported: number;
+  archived: number;
+  lastSyncedAt: string | null;
+  newOnWebsite: ShopCatalogEntry[];
 };
+
+type EditTarget =
+  | { kind: "new" }
+  | { kind: "product"; id: number }
+  | { kind: "recipe"; productId: number; variantId: number };
 
 export default function ProductsBrowser({ baseCurrency }: { baseCurrency: string }) {
   const t = useTranslations("products");
@@ -34,26 +47,51 @@ export default function ProductsBrowser({ baseCurrency }: { baseCurrency: string
   const locale = useLocale();
   const money = (v: number) => formatMoney(v, baseCurrency as Currency, locale);
 
-  const [rows, setRows] = useState<ProductListRow[]>([]);
+  const [rows, setRows] = useState<ProductRow[]>([]);
   const [items, setItems] = useState<ItemDTO[]>([]);
   const [avgByItem, setAvgByItem] = useState<Record<number, number>>({});
+  const [newOnWebsite, setNewOnWebsite] = useState<ShopCatalogEntry[]>([]);
+  const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [reloadKey, setReloadKey] = useState(0);
   const [error, setError] = useState<string | null>(null);
 
-  // form state (null = list view, "new" = create, number = edit id)
-  const [editingId, setEditingId] = useState<number | "new" | null>(null);
-  const [form, setForm] = useState(emptyForm);
+  const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState<"ALL" | "ACTIVE" | "NEEDS_RECIPE" | "ARCHIVED">("ALL");
+
+  // sync state
+  const [syncing, setSyncing] = useState(false);
+  const [syncResult, setSyncResult] = useState<SyncResult | null>(null);
+
+  // catalog selection modal
+  const [catalogOpen, setCatalogOpen] = useState(false);
+  const [catalog, setCatalog] = useState<ShopCatalogEntry[] | null>(null);
+  const [catalogSearch, setCatalogSearch] = useState("");
+  const [checked, setChecked] = useState<Set<string>>(new Set());
+
+  // form state (see EditTarget)
+  const [editing, setEditing] = useState<EditTarget | null>(null);
+  const [form, setForm] = useState<{
+    nameZh: string;
+    nameEn: string;
+    defaultPrice: string;
+    photoId: number | null;
+    photoUrl: string | null;
+    isActive: boolean;
+    lines: DraftLine[];
+  }>({ nameZh: "", nameEn: "", defaultPrice: "", photoId: null, photoUrl: null, isActive: true, lines: [] });
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     Promise.all([
-      apiFetch<{ products: ProductListRow[] }>("/api/products"),
+      apiFetch<{ products: ProductRow[]; newOnWebsite: ShopCatalogEntry[]; lastSyncedAt: string | null }>("/api/products"),
       apiFetch<{ items: ItemDTO[] }>("/api/items"),
-      apiFetch<{ rows: StockRow[] }>("/api/stock"),
+      apiFetch<{ rows: { itemId: number; avgCost: number | null }[] }>("/api/stock"),
     ])
       .then(([p, i, s]) => {
         setRows(p.products);
+        setNewOnWebsite(p.newOnWebsite);
+        setLastSyncedAt(p.lastSyncedAt);
         setItems(i.items.filter((it) => it.isActive));
         const map: Record<number, number> = {};
         for (const row of s.rows) {
@@ -66,33 +104,114 @@ export default function ProductsBrowser({ baseCurrency }: { baseCurrency: string
       .finally(() => setLoading(false));
   }, [te, reloadKey]);
 
-  function startCreate() {
-    setForm(emptyForm);
-    setEditingId("new");
+  function needsRecipeProduct(p: ProductRow) {
+    return p.variants.some((v) => v.isActive && v.needsRecipe);
   }
 
-  function startEdit(p: ProductListRow) {
-    apiFetch<{ product: ProductDTO }>(`/api/products/${p.id}`)
-      .then(({ product }) => {
-        setForm({
-          nameZh: product.nameZh ?? "",
-          nameEn: product.nameEn ?? "",
-          defaultPrice: String(product.defaultPrice),
-          photoId: product.photo?.id ?? null,
-          photoUrl: product.photo?.url ?? null,
-          isActive: product.isActive,
-          lines: product.lines.map((l) => ({ itemId: l.itemId, quantity: String(l.quantity) })),
-        });
-        setEditingId(p.id);
-      })
-      .catch((err) => setError(errorMessage(te, (err as ApiClientError).code)));
+  const visible = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return rows.filter((p) => {
+      if (statusFilter === "ACTIVE" && !p.isActive) return false;
+      if (statusFilter === "ARCHIVED" && p.isActive) return false;
+      if (statusFilter === "NEEDS_RECIPE" && !(p.isActive && needsRecipeProduct(p))) return false;
+      if (!q) return true;
+      const hay = `${p.nameZh ?? ""} ${p.nameEn ?? ""} ${p.variants.map((v) => v.title).join(" ")}`.toLowerCase();
+      return hay.includes(q);
+    });
+  }, [rows, search, statusFilter]);
+
+  const needsRecipeCount = useMemo(() => rows.filter((p) => p.isActive && needsRecipeProduct(p)).length, [rows]);
+
+  function showError(err: unknown) {
+    const e = err as ApiClientError;
+    setError(errorMessage(te, e.code, e.params?.url ? { url: e.params.url } : undefined));
+  }
+
+  // ---------- sync ----------
+  async function runSync(ids?: string[]) {
+    setError(null);
+    setSyncing(true);
+    try {
+      const res = await apiFetch<SyncResult>("/api/products/sync", {
+        method: "POST",
+        body: JSON.stringify(ids ? { ids } : {}),
+      });
+      setSyncResult(res);
+      setLastSyncedAt(res.lastSyncedAt ?? lastSyncedAt);
+      setCatalogOpen(false);
+      setCatalog(null);
+      setChecked(new Set());
+      setReloadKey((k) => k + 1);
+    } catch (err) {
+      showError(err);
+    } finally {
+      setSyncing(false);
+    }
+  }
+
+  async function openCatalog() {
+    setError(null);
+    setCatalogOpen(true);
+    setCatalog(null);
+    setChecked(new Set());
+    try {
+      const res = await apiFetch<{ catalog: ShopCatalogEntry[] }>("/api/shop/catalog");
+      setCatalog(res.catalog);
+    } catch (err) {
+      showError(err);
+      setCatalogOpen(false);
+    }
+  }
+
+  async function dismiss(shopifyId: string) {
+    try {
+      await apiFetch("/api/shop/dismiss", { method: "POST", body: JSON.stringify({ shopifyId }) });
+      setNewOnWebsite((list) => list.filter((e) => e.shopifyId !== shopifyId));
+    } catch (err) {
+      setError(errorMessage(te, (err as ApiClientError).code));
+    }
+  }
+
+  // ---------- forms ----------
+  function startCreate() {
+    setForm({ nameZh: "", nameEn: "", defaultPrice: "", photoId: null, photoUrl: null, isActive: true, lines: [] });
+    setEditing({ kind: "new" });
+  }
+
+  async function startEditProduct(p: ProductRow) {
+    try {
+      const { product } = await apiFetch<{ product: ProductDTO }>(`/api/products/${p.id}`);
+      const standard = product.variants.find((v) => v.title === "Standard") ?? product.variants[0];
+      setForm({
+        nameZh: product.nameZh ?? "",
+        nameEn: product.nameEn ?? "",
+        defaultPrice: String(standard?.price ?? product.defaultPrice),
+        photoId: product.photo?.id ?? null,
+        photoUrl: product.photo?.url ?? null,
+        isActive: product.isActive,
+        lines: (standard?.lines ?? []).map((l) => ({ itemId: l.itemId, quantity: String(l.quantity) })),
+      });
+      setEditing({ kind: "product", id: p.id });
+    } catch (err) {
+      setError(errorMessage(te, (err as ApiClientError).code));
+    }
+  }
+
+  function startEditRecipe(p: ProductRow, v: ProductVariantDTO) {
+    setForm({
+      nameZh: p.nameZh ?? "",
+      nameEn: p.nameEn ?? "",
+      defaultPrice: String(v.price),
+      photoId: null,
+      photoUrl: null,
+      isActive: true,
+      lines: v.lines.map((l) => ({ itemId: l.itemId, quantity: String(l.quantity) })),
+    });
+    setEditing({ kind: "recipe", productId: p.id, variantId: v.id });
   }
 
   function setLine(idx: number, patch: Partial<DraftLine>) {
-    setForm((f) => ({
-      ...f,
-      lines: f.lines.map((l, i) => (i === idx ? { ...l, ...patch } : l)),
-    }));
+    setForm((f) => ({ ...f, lines: f.lines.map((l, i) => (i === idx ? { ...l, ...patch } : l)) }));
   }
 
   // Live recipe cost preview: each line priced with the item's current
@@ -126,20 +245,39 @@ export default function ProductsBrowser({ baseCurrency }: { baseCurrency: string
     setError(null);
     setSaving(true);
     try {
-      const body = JSON.stringify({
-        nameZh: form.nameZh || null,
-        nameEn: form.nameEn || null,
-        defaultPrice: Number(form.defaultPrice) || 0,
-        photoId: form.photoId,
-        isActive: form.isActive,
-        lines: form.lines.map((l) => ({ itemId: l.itemId, quantity: Number(l.quantity) })),
-      });
-      if (editingId === "new") {
-        await apiFetch("/api/products", { method: "POST", body });
-      } else if (editingId != null) {
-        await apiFetch(`/api/products/${editingId}`, { method: "PUT", body });
+      if (editing?.kind === "recipe") {
+        await apiFetch(`/api/variants/${editing.variantId}/recipe`, {
+          method: "PUT",
+          body: JSON.stringify({
+            lines: form.lines.map((l) => ({ itemId: l.itemId, quantity: Number(l.quantity) })),
+          }),
+        });
+      } else if (editing?.kind === "new") {
+        await apiFetch("/api/products", {
+          method: "POST",
+          body: JSON.stringify({
+            nameZh: form.nameZh || null,
+            nameEn: form.nameEn || null,
+            defaultPrice: Number(form.defaultPrice) || 0,
+            photoId: form.photoId,
+            isActive: form.isActive,
+            lines: form.lines.map((l) => ({ itemId: l.itemId, quantity: Number(l.quantity) })),
+          }),
+        });
+      } else if (editing?.kind === "product") {
+        await apiFetch(`/api/products/${editing.id}`, {
+          method: "PUT",
+          body: JSON.stringify({
+            nameZh: form.nameZh || null,
+            nameEn: form.nameEn || null,
+            defaultPrice: Number(form.defaultPrice) || 0,
+            photoId: form.photoId,
+            isActive: form.isActive,
+            lines: form.lines.map((l) => ({ itemId: l.itemId, quantity: Number(l.quantity) })),
+          }),
+        });
       }
-      setEditingId(null);
+      setEditing(null);
       setReloadKey((k) => k + 1);
     } catch (err) {
       setError(errorMessage(te, (err as ApiClientError).code));
@@ -147,7 +285,7 @@ export default function ProductsBrowser({ baseCurrency }: { baseCurrency: string
     }
   }
 
-  async function toggleActive(p: ProductListRow) {
+  async function toggleActive(p: ProductRow) {
     try {
       await apiFetch(`/api/products/${p.id}`, {
         method: "PUT",
@@ -159,68 +297,166 @@ export default function ProductsBrowser({ baseCurrency }: { baseCurrency: string
     }
   }
 
-  const editing = editingId != null;
+  const editingOpen = editing != null;
+  const formTitle =
+    editing?.kind === "recipe"
+      ? t("editRecipeTitle")
+      : editing?.kind === "new"
+        ? t("newProduct")
+        : t("editProductTitle");
+
+  function statusBadge(p: ProductRow) {
+    if (!p.isActive) return <span className="rounded-full bg-zinc-200 px-2 py-0.5 text-xs text-zinc-600 dark:bg-zinc-700 dark:text-zinc-300">{t("statusArchived")}</span>;
+    if (needsRecipeProduct(p))
+      return <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs text-amber-700 dark:bg-amber-900/40 dark:text-amber-300">{t("statusNeedsRecipe")}</span>;
+    return <span className="rounded-full bg-green-100 px-2 py-0.5 text-xs text-green-700 dark:bg-green-900/40 dark:text-green-300">{t("statusActive")}</span>;
+  }
+
+  const formEnabled = (editing?.kind === "recipe" || editing?.kind === "new") && form.lines.length > 0;
 
   return (
     <div className="mt-6">
-      {!editing && (
-        <div className="flex items-center justify-end">
-          <button
-            onClick={startCreate}
-            className="rounded-full bg-zinc-900 px-4 py-2 text-sm font-medium text-white hover:bg-zinc-700 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-300"
-          >
-            {t("newProduct")}
-          </button>
+      {!editingOpen && (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              className={`${input} w-56`}
+              placeholder={t("search")}
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+            <select className={input} value={statusFilter} onChange={(e) => setStatusFilter(e.target.value as typeof statusFilter)}>
+              <option value="ALL">{t("filterAll")}</option>
+              <option value="ACTIVE">{t("filterActive")}</option>
+              <option value="NEEDS_RECIPE">{t("filterNeedsRecipe", { count: needsRecipeCount })}</option>
+              <option value="ARCHIVED">{t("filterArchived")}</option>
+            </select>
+          </div>
+          <div className="flex items-center gap-2">
+            <button className={btnPrimary} disabled={syncing} onClick={openCatalog}>
+              {syncing ? t("syncing") : t("syncFromWebsite")}
+            </button>
+            <button className={btnGhost} onClick={startCreate}>
+              {t("newProduct")}
+            </button>
+          </div>
         </div>
       )}
 
-      {editing && (
-        <form
-          onSubmit={save}
-          className="mt-4 rounded-xl border border-zinc-200 bg-white p-6 dark:border-zinc-800 dark:bg-zinc-950"
-        >
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div>
-              <label className={label}>{t("nameZh")}</label>
-              <input className={input} value={form.nameZh} onChange={(e) => setForm({ ...form, nameZh: e.target.value })} />
-            </div>
-            <div>
-              <label className={label}>{t("nameEn")}</label>
-              <input className={input} value={form.nameEn} onChange={(e) => setForm({ ...form, nameEn: e.target.value })} />
-            </div>
-            <div>
-              <label className={label}>{t("defaultPrice")}</label>
-              <input
-                type="number"
-                min="0"
-                step="0.01"
-                className={input}
-                value={form.defaultPrice}
-                onChange={(e) => setForm({ ...form, defaultPrice: e.target.value })}
-              />
-            </div>
-            <div>
-              <label className={label}>{t("photo")}</label>
-              {form.photoUrl ? (
-                <div className="flex items-center gap-3">
-                  <Image src={form.photoUrl} alt="" width={48} height={48} unoptimized className="h-12 w-12 rounded-lg object-cover" />
-                  <button type="button" className="text-sm text-red-600 hover:underline dark:text-red-400" onClick={() => setForm({ ...form, photoId: null, photoUrl: null })}>
-                    {tc("remove")}
-                  </button>
-                </div>
-              ) : (
-                <input
-                  type="file"
-                  accept="image/*"
-                  className="block w-full text-sm"
-                  onChange={(e) => {
-                    const file = e.target.files?.[0];
-                    if (file) uploadPhoto(file).catch((err) => setError(errorMessage(te, (err as ApiClientError).code)));
-                  }}
-                />
-              )}
-            </div>
+      {/* sync result + last sync time */}
+      {!editingOpen && (syncResult || lastSyncedAt) && (
+        <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg bg-zinc-50 px-4 py-2 text-sm text-zinc-600 dark:bg-zinc-900 dark:text-zinc-300">
+          {syncResult && (
+            <span>
+              {t("syncResult", {
+                updated: syncResult.updated,
+                imported: syncResult.imported,
+                archived: syncResult.archived,
+              })}
+            </span>
+          )}
+          {lastSyncedAt && (
+            <span className="text-zinc-400">
+              {t("lastSync")}: {formatDate(lastSyncedAt, locale)}
+            </span>
+          )}
+        </div>
+      )}
+
+      {/* new on website */}
+      {!editingOpen && newOnWebsite.length > 0 && (
+        <div className="mt-4 rounded-xl border border-amber-300 bg-amber-50 p-4 dark:border-amber-700 dark:bg-amber-950/40">
+          <div className="flex items-center gap-2">
+            <h3 className="text-sm font-semibold text-amber-900 dark:text-amber-200">{t("newOnWebsite")}</h3>
+            <span className="rounded-full bg-amber-500 px-2 py-0.5 text-xs font-medium text-white">{newOnWebsite.length}</span>
           </div>
+          <ul className="mt-3 space-y-2">
+            {newOnWebsite.map((entry) => (
+              <li key={entry.shopifyId} className="flex flex-wrap items-center gap-3">
+                {entry.imageUrl ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={entry.imageUrl} alt="" className="h-10 w-10 rounded object-cover" />
+                ) : (
+                  <span className="flex h-10 w-10 items-center justify-center rounded bg-amber-100 text-xs text-amber-400 dark:bg-amber-900">🌸</span>
+                )}
+                <span className="min-w-40 flex-1 text-sm font-medium text-amber-900 dark:text-amber-100">
+                  {entry.nameEn ?? entry.nameZh ?? entry.handle}
+                  {entry.nameZh && entry.nameEn ? ` · ${entry.nameZh}` : ""}
+                </span>
+                <span className="text-xs text-amber-700 dark:text-amber-300">
+                  {entry.variants.map((v) => `${v.title} ${money(v.price)}`).join(" · ")}
+                </span>
+                <button className="text-sm font-medium text-amber-900 underline hover:no-underline dark:text-amber-200" disabled={syncing} onClick={() => runSync([entry.shopifyId])}>
+                  {t("importOne")}
+                </button>
+                <button className="text-sm text-zinc-500 hover:underline dark:text-zinc-400" onClick={() => dismiss(entry.shopifyId)}>
+                  {t("dismiss")}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {/* product / recipe form */}
+      {editingOpen && (
+        <form onSubmit={save} className="mt-4 rounded-xl border border-zinc-200 bg-white p-6 dark:border-zinc-800 dark:bg-zinc-950">
+          <h3 className="text-base font-semibold text-zinc-900 dark:text-zinc-50">{formTitle}</h3>
+          {editing.kind !== "recipe" && (
+            <div className="mt-4 grid gap-4 sm:grid-cols-2">
+              <div>
+                <label className={label}>{t("nameZh")}</label>
+                <input className={input} value={form.nameZh} onChange={(e) => setForm({ ...form, nameZh: e.target.value })} />
+              </div>
+              <div>
+                <label className={label}>{t("nameEn")}</label>
+                <input className={input} value={form.nameEn} onChange={(e) => setForm({ ...form, nameEn: e.target.value })} />
+              </div>
+              <div>
+                <label className={label}>{t("defaultPrice")}</label>
+                <input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  className={input}
+                  value={form.defaultPrice}
+                  onChange={(e) => setForm({ ...form, defaultPrice: e.target.value })}
+                />
+              </div>
+              <div>
+                <label className={label}>{t("photo")}</label>
+                {form.photoUrl ? (
+                  <div className="flex items-center gap-3">
+                    <Image src={form.photoUrl} alt="" width={48} height={48} unoptimized className="h-12 w-12 rounded-lg object-cover" />
+                    <button type="button" className="text-sm text-red-600 hover:underline dark:text-red-400" onClick={() => setForm({ ...form, photoId: null, photoUrl: null })}>
+                      {tc("remove")}
+                    </button>
+                  </div>
+                ) : (
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="block w-full text-sm"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      if (file) uploadPhoto(file).catch((err) => setError(errorMessage(te, (err as ApiClientError).code)));
+                    }}
+                  />
+                )}
+              </div>
+            </div>
+          )}
+          {editing.kind === "recipe" && (
+            <div className="mt-2 grid gap-4 sm:grid-cols-2">
+              <div>
+                <label className={label}>{t("variantPrice")}</label>
+                <input className={`${input} bg-zinc-100 dark:bg-zinc-800`} value={form.defaultPrice} readOnly />
+              </div>
+              <div className="flex items-end">
+                <p className="text-xs text-zinc-500 dark:text-zinc-400">{t("sizeGuideHint")}</p>
+              </div>
+            </div>
+          )}
 
           <div className="mt-5">
             <label className={label}>{t("recipe")}</label>
@@ -267,7 +503,7 @@ export default function ProductsBrowser({ baseCurrency }: { baseCurrency: string
               <button
                 type="button"
                 className="rounded-lg border border-zinc-300 px-3 py-1.5 text-sm hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800"
-                onClick={() => setForm((f) => ({ ...f, lines: [...f.lines, { itemId: 0, quantity: "1" }] }))}
+                onClick={() => setForm((f) => ({ ...f, lines: [...f.lines, { itemId: 0, quantity: "1" }]}))}
               >
                 {t("addLine")}
               </button>
@@ -283,9 +519,7 @@ export default function ProductsBrowser({ baseCurrency }: { baseCurrency: string
                 {t("grossMargin")}:{" "}
                 <strong className="tabular-nums">
                   {preview.unknown || Number(form.defaultPrice) <= 0 ? "—" : money(preview.profit)}
-                  {preview.marginPct != null && !preview.unknown
-                    ? ` (${preview.marginPct.toFixed(1)}%)`
-                    : ""}
+                  {preview.marginPct != null && !preview.unknown ? ` (${preview.marginPct.toFixed(1)}%)` : ""}
                 </strong>
               </span>
             </div>
@@ -296,28 +530,104 @@ export default function ProductsBrowser({ baseCurrency }: { baseCurrency: string
           <div className="mt-6 flex gap-3">
             <button
               type="submit"
-              disabled={saving || (!form.nameZh.trim() && !form.nameEn.trim()) || form.lines.length === 0}
-              className="rounded-full bg-zinc-900 px-6 py-2 text-sm font-medium text-white hover:bg-zinc-700 disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-300"
+              disabled={
+                saving ||
+                !formEnabled ||
+                (editing.kind === "new" && !form.nameZh.trim() && !form.nameEn.trim()) ||
+                (editing.kind !== "recipe" && !(Number(form.defaultPrice) > 0))
+              }
+              className={btnPrimary}
             >
               {tc("save")}
             </button>
-            <button
-              type="button"
-              onClick={() => setEditingId(null)}
-              className="rounded-full border border-zinc-300 px-6 py-2 text-sm text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800"
-            >
+            <button type="button" onClick={() => setEditing(null)} className={btnGhost}>
               {tc("cancel")}
             </button>
           </div>
         </form>
       )}
 
-      {!editing && (
+      {/* catalog selection modal */}
+      {catalogOpen && (
+        <div className="fixed inset-0 z-40 flex items-start justify-center overflow-y-auto bg-black/40 p-4 sm:p-8" onClick={() => setCatalogOpen(false)}>
+          <div className="w-full max-w-3xl rounded-xl border border-zinc-200 bg-white p-6 shadow-xl dark:border-zinc-800 dark:bg-zinc-950" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between gap-4">
+              <h3 className="text-base font-semibold text-zinc-900 dark:text-zinc-50">{t("catalogTitle")}</h3>
+              <input
+                className={`${input} w-52`}
+                placeholder={t("search")}
+                value={catalogSearch}
+                onChange={(e) => setCatalogSearch(e.target.value)}
+              />
+            </div>
+            <p className="mt-1 text-xs text-zinc-400">{t("catalogHint")}</p>
+            <ul className="mt-4 max-h-96 space-y-2 overflow-y-auto">
+              {(catalog ?? []).map((entry) => {
+                const q = catalogSearch.trim().toLowerCase();
+                const title = entry.nameEn ?? entry.nameZh ?? entry.handle;
+                const zh = entry.nameEn && entry.nameZh ? entry.nameZh : "";
+                if (q && !`${title} ${zh}`.toLowerCase().includes(q)) return null;
+                const tracked = rows.some((p) => p.shopifyId === entry.shopifyId);
+                return (
+                  <li key={entry.shopifyId} className="flex items-center gap-3 rounded-lg border border-zinc-200 p-2 dark:border-zinc-800">
+                    <input
+                      type="checkbox"
+                      disabled={tracked}
+                      checked={checked.has(entry.shopifyId)}
+                      onChange={(e) =>
+                        setChecked((prev) => {
+                          const next = new Set(prev);
+                          if (e.target.checked) next.add(entry.shopifyId);
+                          else next.delete(entry.shopifyId);
+                          return next;
+                        })
+                      }
+                    />
+                    {entry.imageUrl ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={entry.imageUrl} alt="" className="h-12 w-12 rounded object-cover" />
+                    ) : (
+                      <span className="flex h-12 w-12 items-center justify-center rounded bg-zinc-100 text-xs text-zinc-400 dark:bg-zinc-800">🌸</span>
+                    )}
+                    <div className="flex-1">
+                      <p className="text-sm font-medium text-zinc-900 dark:text-zinc-100">{title}{zh ? ` · ${zh}` : ""}</p>
+                      <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                        {tracked ? t("alreadyTracked") : entry.variants.map((v) => `${v.title} ${money(v.price)}`).join(" · ")}
+                      </p>
+                    </div>
+                    <a href={entry.productUrl} target="_blank" rel="noreferrer" className="text-xs text-blue-600 hover:underline dark:text-blue-400">
+                      {t("viewOnWebsite")}
+                    </a>
+                  </li>
+                );
+              })}
+              {catalog != null && catalog.length === 0 && <li className="py-6 text-center text-sm text-zinc-400">{t("catalogEmpty")}</li>}
+              {catalog == null && <li className="py-6 text-center text-sm text-zinc-400">{t("catalogLoading")}</li>}
+            </ul>
+            {error && <p className="mt-3 text-sm text-red-600 dark:text-red-400">{error}</p>}
+            <div className="mt-5 flex flex-wrap items-center justify-end gap-3">
+              <button type="button" className={btnGhost} disabled={syncing} onClick={() => runSync()}>
+                {syncing ? t("syncing") : t("syncTrackedOnly")}
+              </button>
+              <button type="button" className={btnGhost} onClick={() => setCatalogOpen(false)}>
+                {tc("cancel")}
+              </button>
+              <button type="button" className={btnPrimary} disabled={syncing || checked.size === 0} onClick={() => runSync([...checked])}>
+                {syncing ? t("syncing") : t("importSelected", { count: checked.size })}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* product list */}
+      {!editingOpen && (
         <div className="mt-4 overflow-x-auto rounded-xl border border-zinc-200 dark:border-zinc-800">
           <table className="w-full text-sm">
             <thead className="bg-zinc-50 text-left text-xs uppercase tracking-wide text-zinc-500 dark:bg-zinc-900">
               <tr>
                 <th className="px-4 py-2">{t("colProduct")}</th>
+                <th className="px-4 py-2">{t("colVariant")}</th>
                 <th className="px-4 py-2">{t("colPrice")}</th>
                 <th className="px-4 py-2">{t("colRecipeCost")}</th>
                 <th className="px-4 py-2">{t("colMargin")}</th>
@@ -325,42 +635,85 @@ export default function ProductsBrowser({ baseCurrency }: { baseCurrency: string
               </tr>
             </thead>
             <tbody>
-              {rows.map((p) => (
-                <tr key={p.id} className={`border-t border-zinc-200 dark:border-zinc-800 ${p.isActive ? "" : "opacity-50"}`}>
-                  <td className="px-4 py-2">
-                    <div className="flex items-center gap-3">
-                      {p.photo ? (
-                        <Image src={p.photo.url} alt="" width={32} height={32} unoptimized className="h-8 w-8 rounded object-cover" />
-                      ) : (
-                        <span className="flex h-8 w-8 items-center justify-center rounded bg-zinc-100 text-xs text-zinc-400 dark:bg-zinc-800">🌸</span>
+              {visible.map((p) => (
+                <Fragment key={p.id}>
+                  {p.variants.map((v, idx) => (
+                    <tr
+                      key={`${p.id}-${v.id}`}
+                      className={`border-t border-zinc-200 dark:border-zinc-800 ${p.isActive ? "" : "opacity-50"} ${v.isActive ? "" : "line-through"}`}
+                    >
+                      {idx === 0 && (
+                        <>
+                          <td className="px-4 py-2 align-top" rowSpan={p.variants.length}>
+                            <div className="flex items-center gap-3">
+                              {p.imageUrl ? (
+                                // eslint-disable-next-line @next/next/no-img-element
+                                <img src={p.imageUrl} alt="" className="h-9 w-9 rounded object-cover" />
+                              ) : p.photo ? (
+                                <Image src={p.photo.url} alt="" width={36} height={36} unoptimized className="h-9 w-9 rounded object-cover" />
+                              ) : (
+                                <span className="flex h-9 w-9 items-center justify-center rounded bg-zinc-100 text-xs text-zinc-400 dark:bg-zinc-800">🌸</span>
+                              )}
+                              <div>
+                                <div className="font-medium">{displayName(locale, p)}</div>
+                                <div className="mt-0.5 flex items-center gap-2">
+                                  {statusBadge(p)}
+                                  {p.productUrl && (
+                                    <a href={p.productUrl} target="_blank" rel="noreferrer" className="text-xs text-blue-600 hover:underline dark:text-blue-400">
+                                      {t("viewOnWebsite")}
+                                    </a>
+                                  )}
+                                </div>
+                              </div>
+                            </div>
+                          </td>
+                        </>
                       )}
-                      <span className="font-medium">{displayName(locale, p)}</span>
-                    </div>
-                  </td>
-                  <td className="px-4 py-2 tabular-nums">{money(p.defaultPrice)}</td>
-                  <td className="px-4 py-2 tabular-nums">
-                    {p.recipeCost == null ? t("costUnknown") : money(p.recipeCost)}
-                  </td>
-                  <td className="px-4 py-2 tabular-nums">
-                    {p.recipeCost == null || p.margin == null || p.marginPct == null
-                      ? "—"
-                      : `${money(p.margin)} (${p.marginPct.toFixed(1)}%)`}
-                  </td>
-                  <td className="px-4 py-2">
-                    <div className="flex gap-3">
-                      <button className="text-zinc-600 hover:underline dark:text-zinc-300" onClick={() => startEdit(p)}>
-                        {tc("edit")}
-                      </button>
-                      <button className="text-zinc-600 hover:underline dark:text-zinc-300" onClick={() => toggleActive(p)}>
-                        {p.isActive ? tc("deactivate") : tc("activate")}
-                      </button>
-                    </div>
-                  </td>
-                </tr>
+                      <td className="px-4 py-2">
+                        {v.title}
+                        {!v.isActive && <span className="ml-2 text-xs text-zinc-400">{t("statusArchived")}</span>}
+                        {v.isActive && v.needsRecipe && <span className="ml-2 rounded-full bg-amber-100 px-2 py-0.5 text-xs text-amber-700 dark:bg-amber-900/40 dark:text-amber-300">{t("statusNeedsRecipe")}</span>}
+                      </td>
+                      <td className="px-4 py-2 tabular-nums">
+                        {money(v.price)}
+                        {v.compareAtPrice != null && v.compareAtPrice > v.price && (
+                          <span className="ml-2 text-xs text-zinc-400 line-through">{money(v.compareAtPrice)}</span>
+                        )}
+                      </td>
+                      <td className="px-4 py-2 tabular-nums">
+                        {v.needsRecipe ? t("needsRecipe") : v.recipeCost == null ? t("costUnknown") : money(v.recipeCost)}
+                      </td>
+                      <td className="px-4 py-2 tabular-nums">
+                        {v.needsRecipe || v.recipeCost == null || v.margin == null || v.marginPct == null
+                          ? "—"
+                          : `${money(v.margin)} (${v.marginPct.toFixed(1)}%)`}
+                      </td>
+                      <td className="px-4 py-2">
+                        {idx === 0 && (
+                          <div className="flex flex-wrap gap-3">
+                            {v.isActive && (
+                              <button className="text-zinc-600 hover:underline dark:text-zinc-300" onClick={() => startEditRecipe(p, v)}>
+                                {t("editRecipe")}
+                              </button>
+                            )}
+                            {!p.shopifyId && (
+                              <button className="text-zinc-600 hover:underline dark:text-zinc-300" onClick={() => startEditProduct(p)}>
+                                {tc("edit")}
+                              </button>
+                            )}
+                            <button className="text-zinc-600 hover:underline dark:text-zinc-300" onClick={() => toggleActive(p)}>
+                              {p.isActive ? tc("deactivate") : tc("activate")}
+                            </button>
+                          </div>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </Fragment>
               ))}
-              {rows.length === 0 && !loading && (
+              {visible.length === 0 && !loading && (
                 <tr>
-                  <td colSpan={5} className="px-4 py-6 text-center text-zinc-400">
+                  <td colSpan={6} className="px-4 py-6 text-center text-zinc-400">
                     {t("noProducts")}
                   </td>
                 </tr>
@@ -369,7 +722,7 @@ export default function ProductsBrowser({ baseCurrency }: { baseCurrency: string
           </table>
         </div>
       )}
-      {error && !editing && <p className="mt-4 text-sm text-red-600 dark:text-red-400">{error}</p>}
+      {error && !editingOpen && !catalogOpen && <p className="mt-4 text-sm text-red-600 dark:text-red-400">{error}</p>}
     </div>
   );
 }

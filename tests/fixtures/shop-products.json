@@ -1,0 +1,36 @@
+[
+  {
+    "id": 7001,
+    "title": "Blush Serenity｜粉霞玫瑰",
+    "handle": "blush-serenity",
+    "body_html": "<p>Fresh <b>roses</b> &amp; peonies, wrapped in matte paper.</p>",
+    "published_at": "2026-11-01T00:00:00Z",
+    "images": [{ "src": "https://cdn.example.com/blush-serenity.jpg" }],
+    "variants": [
+      { "id": 80001, "title": "Medium", "price": "89.00", "compare_at_price": null, "available": true },
+      { "id": 80002, "title": "Large", "price": "119.00", "compare_at_price": "139.00", "available": true }
+    ]
+  },
+  {
+    "id": 7002,
+    "title": "Eucalyptus Bundle",
+    "handle": "eucalyptus-bundle",
+    "body_html": "<p>Greenery only.</p>",
+    "published_at": "2026-11-02T00:00:00Z",
+    "images": [{ "src": "https://cdn.example.com/eucalyptus.jpg" }],
+    "variants": [
+      { "id": 80003, "title": "Default Title", "price": "29.00", "compare_at_price": null, "available": true }
+    ]
+  },
+  {
+    "id": 7003,
+    "title": "Spring Tulip Box｜郁金香礼盒",
+    "handle": "spring-tulip-box",
+    "body_html": "<p>Twenty tulips in a hat box.</p>",
+    "published_at": "2026-11-03T00:00:00Z",
+    "images": [{ "src": "https://cdn.example.com/tulips.jpg" }],
+    "variants": [
+      { "id": 80004, "title": "Default Title", "price": "58.00", "compare_at_price": null, "available": true }
+    ]
+  }
+]

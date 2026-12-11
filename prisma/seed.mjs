@@ -490,26 +490,40 @@ export async function main(prisma = new PrismaClient()) {
       };
       if (row) {
         row = await tx.product.update({ where: { id: row.id }, data });
-        await tx.productLine.deleteMany({ where: { productId: row.id } });
       } else {
         row = await tx.product.create({ data });
       }
+      // the recipe lives on a single "Standard" variant (demo products are
+      // not synced from the website)
+      let variant = await tx.productVariant.findFirst({
+        where: { productId: row.id, title: "Standard" },
+      });
+      if (!variant) {
+        variant = await tx.productVariant.create({
+          data: { productId: row.id, title: "Standard", price: p.price.toFixed(2) },
+        });
+      }
+      await tx.productVariant.update({
+        where: { id: variant.id },
+        data: { price: p.price.toFixed(2), isActive: true },
+      });
+      await tx.productLine.deleteMany({ where: { variantId: variant.id } });
       await tx.productLine.createMany({
         data: p.lines.map(([ik, qty]) => ({
-          productId: row.id,
+          variantId: variant.id,
           itemId: items[ik].id,
           quantity: qty.toFixed(3),
         })),
       });
-      products[p.key] = row;
+      products[p.key] = { product: row, variant };
     }
 
     const saleCount = await tx.sale.count();
     if (saleCount === 0) {
       for (const s of SALES) {
-        const product = products[s.product];
-        const unitPrice = s.price ?? Number(product.defaultPrice);
-        const recipe = await tx.productLine.findMany({ where: { productId: product.id } });
+        const { product, variant } = products[s.product];
+        const unitPrice = s.price ?? Number(variant.price);
+        const recipe = await tx.productLine.findMany({ where: { variantId: variant.id } });
         // snapshot COGS from the weighted average cost at sale time
         let cogs = 0;
         const lineData = [];
@@ -529,6 +543,7 @@ export async function main(prisma = new PrismaClient()) {
           data: {
             saleDate: s.date,
             productId: product.id,
+            productVariantId: variant.id,
             quantity: s.qty.toFixed(3),
             unitPrice: unitPrice.toFixed(2),
             revenue: (s.qty * unitPrice).toFixed(2),

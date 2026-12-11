@@ -40,6 +40,7 @@ export default function SalesBrowser({ baseCurrency }: { baseCurrency: string })
   // record-sale form
   const [date, setDate] = useState(todayStr());
   const [productId, setProductId] = useState("");
+  const [variantId, setVariantId] = useState("");
   const [quantity, setQuantity] = useState("1");
   const [unitPrice, setUnitPrice] = useState("");
   const [note, setNote] = useState("");
@@ -64,32 +65,44 @@ export default function SalesBrowser({ baseCurrency }: { baseCurrency: string })
       .finally(() => setLoading(false));
   }, [te, reloadKey]);
 
-  // prefill price when the product changes (only while untouched list reload)
+  // prefill price when the variant changes (product pick resets the variant)
   function pickProduct(id: string) {
     setProductId(id);
     const p = products.find((x) => x.id === Number(id));
-    if (p) setUnitPrice(String(Number(p.defaultPrice)));
+    const first = p?.variants.find((v) => v.isActive) ?? p?.variants[0];
+    setVariantId(first ? String(first.id) : "");
+    if (first) setUnitPrice(String(Number(first.price)));
   }
 
-  // effective recipe: manual adjustment, else recipe × quantity
+  function pickVariant(id: string) {
+    setVariantId(id);
+    const v = products
+      .find((x) => x.id === Number(productId))
+      ?.variants.find((x) => x.id === Number(id));
+    if (v) setUnitPrice(String(Number(v.price)));
+  }
+
+  const selectedVariant = products
+    .find((p) => p.id === Number(productId))
+    ?.variants.find((v) => v.id === Number(variantId));
+
+  // effective recipe: manual adjustment, else the variant recipe × quantity
   const effectiveLines: { itemId: number; quantity: number }[] = useMemo(() => {
-    const product = products.find((p) => p.id === Number(productId));
     const qty = Number(quantity) || 0;
-    if (!product) return [];
+    if (!selectedVariant) return [];
     if (adjust) {
       return lines
         .map((l) => ({ itemId: l.itemId, quantity: Number(l.quantity) || 0 }))
         .filter((l) => l.quantity !== 0);
     }
-    return product.lines.map((l) => ({ itemId: l.itemId, quantity: Number(l.quantity) * qty }));
-  }, [products, productId, quantity, adjust, lines]);
+    return selectedVariant.lines.map((l) => ({ itemId: l.itemId, quantity: Number(l.quantity) * qty }));
+  }, [selectedVariant, quantity, adjust, lines]);
 
   function toggleAdjust(on: boolean) {
     setAdjust(on);
-    const product = products.find((p) => p.id === Number(productId));
     const qty = Number(quantity) || 0;
-    if (on && product) {
-      setLines(product.lines.map((l) => ({ itemId: l.itemId, quantity: String(Number(l.quantity) * qty) })));
+    if (on && selectedVariant) {
+      setLines(selectedVariant.lines.map((l) => ({ itemId: l.itemId, quantity: String(Number(l.quantity) * qty) })));
     }
   }
 
@@ -97,10 +110,9 @@ export default function SalesBrowser({ baseCurrency }: { baseCurrency: string })
   function changeQuantity(v: string) {
     setQuantity(v);
     if (adjust) {
-      const product = products.find((p) => p.id === Number(productId));
       const qty = Number(v) || 0;
-      if (product && !lines.length) {
-        setLines(product.lines.map((l) => ({ itemId: l.itemId, quantity: String(Number(l.quantity) * qty) })));
+      if (selectedVariant && !lines.length) {
+        setLines(selectedVariant.lines.map((l) => ({ itemId: l.itemId, quantity: String(Number(l.quantity) * qty) })));
       }
     }
   }
@@ -114,6 +126,7 @@ export default function SalesBrowser({ baseCurrency }: { baseCurrency: string })
       const body = JSON.stringify({
         saleDate: date,
         productId: Number(productId),
+        productVariantId: Number(variantId),
         quantity: Number(quantity),
         unitPrice: unitPrice === "" ? null : Number(unitPrice),
         note: note || null,
@@ -152,7 +165,7 @@ export default function SalesBrowser({ baseCurrency }: { baseCurrency: string })
         className="rounded-xl border border-zinc-200 bg-white p-6 dark:border-zinc-800 dark:bg-zinc-950"
       >
         <h2 className="text-base font-semibold text-zinc-900 dark:text-zinc-50">{t("recordTitle")}</h2>
-        <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+        <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-6">
           <div>
             <label className={label}>{t("date")}</label>
             <input type="date" className={input} value={date} onChange={(e) => setDate(e.target.value)} />
@@ -164,6 +177,19 @@ export default function SalesBrowser({ baseCurrency }: { baseCurrency: string })
               {products.map((p) => (
                 <option key={p.id} value={p.id}>
                   {displayName(locale, p)}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className={label}>{t("variant")} *</label>
+            <select className={input} value={variantId} onChange={(e) => pickVariant(e.target.value)} disabled={!productId}>
+              <option value="">{tc("select")}</option>
+              {(products
+                .find((p) => p.id === Number(productId))
+                ?.variants.filter((v) => v.isActive) ?? []).map((v) => (
+                <option key={v.id} value={v.id}>
+                  {v.title} — {money(v.price)}
                 </option>
               ))}
             </select>
@@ -238,7 +264,7 @@ export default function SalesBrowser({ baseCurrency }: { baseCurrency: string })
 
         <button
           type="submit"
-          disabled={saving || !productId}
+          disabled={saving || !productId || !variantId}
           className="mt-4 rounded-full bg-zinc-900 px-6 py-2 text-sm font-medium text-white hover:bg-zinc-700 disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-300"
         >
           {t("saveSale")}
@@ -270,6 +296,7 @@ export default function SalesBrowser({ baseCurrency }: { baseCurrency: string })
                     <td className="px-4 py-2">
                       {s.product.nameZh}
                       {s.product.nameEn ? ` / ${s.product.nameEn}` : ""}
+                      {s.variant?.title ? ` — ${s.variant.title}` : ""}
                     </td>
                     <td className="px-4 py-2 tabular-nums">{Number(s.quantity)}</td>
                     <td className="px-4 py-2 tabular-nums">{money(Number(s.revenue))}</td>

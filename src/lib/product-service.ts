@@ -1,7 +1,9 @@
-// Product (bouquet) + recipe service. Recipes are lines of item + quantity
-// in the item's base units. Recipe COST prices each line at the item's
-// current weighted average cost (see stock.ts) — the margin shown is
-// defaultPrice − recipeCost against the default sale price.
+// Product (bouquet) + variant + recipe service. A product carries its
+// website provenance (Shopify) and one or more VARIANTS (sizes); the recipe
+// — lines of item + quantity in the item's base units — lives on the
+// variant. Recipe COST prices each line at the item's current weighted
+// average cost (see stock.ts); the margin is the variant price minus the
+// recipe cost.
 import { prisma } from "@/lib/prisma";
 import { ApiError } from "@/lib/api";
 import { itemStockInfo, stockRows } from "@/lib/stock";
@@ -13,16 +15,42 @@ import type { Prisma, PrismaClient } from "@prisma/client";
 type ProductInput = z.infer<typeof productInputSchema>;
 type ProductUpdateInput = z.infer<typeof productUpdateSchema>;
 
-// Map a Prisma product (with lines + photo) to the API DTO: Decimals →
-// numbers, photo URL rewritten to /api/photos/<id>/file.
+const includeAll = {
+  variants: {
+    include: { lines: { include: { item: true } } },
+    orderBy: [{ id: "asc" as const }],
+  },
+  photo: true,
+} satisfies Prisma.ProductInclude;
+
+export type RecipeLine = { itemId: number; quantity: number };
+
+// Map a Prisma product (with variants + lines + photo) to the API DTO:
+// Decimals → numbers, photo URL rewritten to /api/photos/<id>/file.
+type VariantWithLines = {
+  id: number;
+  title: string;
+  price: Prisma.Decimal | string | number;
+  compareAtPrice: Prisma.Decimal | string | number | null;
+  available: boolean;
+  isActive: boolean;
+  shopifyVariantId: string | null;
+  lines: { itemId: number; quantity: Prisma.Decimal | string | number; item: { nameZh: string | null; nameEn: string | null; baseUnit: string } }[];
+};
 type ProductWithRelations = {
   id: number;
   nameZh: string | null;
   nameEn: string | null;
   defaultPrice: Prisma.Decimal | string | number;
   isActive: boolean;
+  shopifyId: string | null;
+  handle: string | null;
+  productUrl: string | null;
+  imageUrl: string | null;
+  description: string | null;
+  lastSyncedAt: Date | null;
   photo: { id: number; originalName: string } | null;
-  lines: { itemId: number; quantity: Prisma.Decimal | string | number; item: { nameZh: string | null; nameEn: string | null; baseUnit: string } }[];
+  variants: VariantWithLines[];
 };
 
 export function toProductDTO(p: ProductWithRelations) {
@@ -32,18 +60,33 @@ export function toProductDTO(p: ProductWithRelations) {
     nameEn: p.nameEn,
     defaultPrice: Number(p.defaultPrice),
     isActive: p.isActive,
+    shopifyId: p.shopifyId,
+    handle: p.handle,
+    productUrl: p.productUrl,
+    imageUrl: p.imageUrl,
+    description: p.description,
+    lastSyncedAt: p.lastSyncedAt?.toISOString() ?? null,
     photo: p.photo
       ? { id: p.photo.id, url: `/api/photos/${p.photo.id}/file`, originalName: p.photo.originalName }
       : null,
-    lines: p.lines.map((l) => ({
-      itemId: l.itemId,
-      quantity: Number(l.quantity),
-      item: { nameZh: l.item.nameZh, nameEn: l.item.nameEn, baseUnit: l.item.baseUnit },
+    variants: p.variants.map((v) => ({
+      id: v.id,
+      title: v.title,
+      price: Number(v.price),
+      compareAtPrice: v.compareAtPrice != null ? Number(v.compareAtPrice) : null,
+      available: v.available,
+      isActive: v.isActive,
+      shopifyVariantId: v.shopifyVariantId,
+      lines: v.lines.map((l) => ({
+        itemId: l.itemId,
+        quantity: Number(l.quantity),
+        item: { nameZh: l.item.nameZh, nameEn: l.item.nameEn, baseUnit: l.item.baseUnit },
+      })),
     })),
   };
 }
 
-async function validateLines(lines: { itemId: number; quantity: number }[]) {
+async function validateLines(lines: RecipeLine[]) {
   const itemIds = [...new Set(lines.map((l) => l.itemId))];
   const items = await prisma.item.findMany({ where: { id: { in: itemIds } } });
   const byId = new Map(items.map((i) => [i.id, i]));
@@ -60,6 +103,8 @@ async function validateLines(lines: { itemId: number; quantity: number }[]) {
   }
 }
 
+// Hand-created products get a single "Standard" variant carrying the price
+// and the recipe (the same shape the website sync produces).
 export async function createProduct(input: ProductInput) {
   await validateLines(input.lines);
   return prisma.$transaction(async (tx) => {
@@ -69,32 +114,46 @@ export async function createProduct(input: ProductInput) {
         nameEn: input.nameEn || null,
         defaultPrice: input.defaultPrice.toFixed(2),
         photoId: input.photoId ?? null,
-        lines: {
-          create: input.lines.map((l) => ({
-            itemId: l.itemId,
-            quantity: l.quantity.toFixed(3),
-          })),
+        variants: {
+          create: {
+            title: "Standard",
+            price: input.defaultPrice.toFixed(2),
+            lines: {
+              create: input.lines.map((l) => ({
+                itemId: l.itemId,
+                quantity: l.quantity.toFixed(3),
+              })),
+            },
+          },
         },
       },
-      include: { lines: { include: { item: true } }, photo: true },
+      include: includeAll,
     });
     return product;
   });
 }
 
-// Full replace of the recipe (simple + auditable via updatedAt); photo and
-// flags untouched unless present in the payload.
+// Update product-level fields (names, photo, archive flag). For hand-made
+// products (no website link) a new default price also moves to their single
+// "Standard" variant. Recipes are edited per variant (updateVariantRecipe).
 export async function updateProduct(id: number, input: ProductUpdateInput) {
   if (input.lines) {
     if (input.lines.length === 0) throw new ApiError(400, "VALIDATION");
     await validateLines(input.lines);
   }
   return prisma.$transaction(async (tx) => {
+    const existing = await tx.product.findUnique({
+      where: { id },
+      include: { variants: { where: { title: "Standard" } } },
+    });
+    if (!existing) throw new ApiError(404, "NOT_FOUND");
     if (input.lines) {
-      await tx.productLine.deleteMany({ where: { productId: id } });
+      const standard = existing.variants[0];
+      if (!standard) throw new ApiError(404, "NOT_FOUND");
+      await tx.productLine.deleteMany({ where: { variantId: standard.id } });
       await tx.productLine.createMany({
         data: input.lines.map((l) => ({
-          productId: id,
+          variantId: standard.id,
           itemId: l.itemId,
           quantity: l.quantity.toFixed(3),
         })),
@@ -109,28 +168,70 @@ export async function updateProduct(id: number, input: ProductUpdateInput) {
           ? { defaultPrice: input.defaultPrice.toFixed(2) }
           : {}),
         ...(input.photoId !== undefined ? { photoId: input.photoId } : {}),
-        ...(input.isActive !== undefined ? { isActive: input.isActive } : {}),
+        ...(input.isActive !== undefined
+          ? {
+              isActive: input.isActive,
+              // the owner's archive choice wins over future syncs
+              archivedByWebsite: false,
+              variants: {
+                updateMany: { where: { isActive: !input.isActive }, data: { isActive: input.isActive } },
+              },
+            }
+          : {}),
       },
-      include: { lines: { include: { item: true } }, photo: true },
+      include: includeAll,
     });
-    return product;
+    // hand-made products: keep the Standard variant price in step
+    if (input.defaultPrice !== undefined && !product.shopifyId) {
+      const standard = product.variants.find((v) => v.title === "Standard");
+      if (standard) {
+        await tx.productVariant.update({
+          where: { id: standard.id },
+          data: { price: input.defaultPrice.toFixed(2), isActive: true },
+        });
+      }
+    }
+    return tx.product.findUniqueOrThrow({ where: { id }, include: includeAll });
   });
 }
 
-// Recipe cost for many products: Σ line.quantity × avgCost(line.item).
-export async function productCostRows(
-  prisma: PrismaClient
+// Replace a variant's recipe (whole-replace; simple + auditable).
+export async function updateVariantRecipe(variantId: number, lines: RecipeLine[]) {
+  if (lines.length === 0) throw new ApiError(400, "VALIDATION");
+  await validateLines(lines);
+  return prisma.$transaction(async (tx) => {
+    const variant = await tx.productVariant.findUnique({ where: { id: variantId } });
+    if (!variant) throw new ApiError(404, "NOT_FOUND");
+    await tx.productLine.deleteMany({ where: { variantId } });
+    await tx.productLine.createMany({
+      data: lines.map((l) => ({
+        variantId,
+        itemId: l.itemId,
+        quantity: l.quantity.toFixed(3),
+      })),
+    });
+    return tx.productVariant.findUniqueOrThrow({
+      where: { id: variantId },
+      include: { lines: { include: { item: true } } },
+    });
+  });
+}
+
+// Recipe cost for many VARIANTS: Σ line.quantity × avgCost(line.item),
+// margin against the variant's own price.
+export async function variantCostRows(
+  db: PrismaClient
 ): Promise<Map<number, { recipeCost: number | null; margin: number | null; marginPct: number | null }>> {
-  const products = await prisma.product.findMany({
+  const variants = await db.productVariant.findMany({
     include: { lines: true },
   });
-  const rows = await stockRows(prisma);
+  const rows = await stockRows(db);
   const avgByItem = new Map(rows.map((r) => [r.itemId, r.avgCost]));
   const out = new Map();
-  for (const p of products) {
+  for (const v of variants) {
     let cost = 0;
-    let complete = p.lines.length > 0;
-    for (const l of p.lines) {
+    let complete = v.lines.length > 0;
+    for (const l of v.lines) {
       const avg = avgByItem.get(l.itemId);
       if (avg == null) {
         complete = false; // an ingredient was never purchased — cost unknown
@@ -138,12 +239,12 @@ export async function productCostRows(
       }
       cost += Number(l.quantity) * avg;
     }
-    const price = Number(p.defaultPrice);
+    const price = Number(v.price);
     const recipeCost = complete ? cost : null;
     const margin = recipeCost != null ? price - recipeCost : null;
     const marginPct =
       recipeCost != null && price > 0 ? ((price - recipeCost) / price) * 100 : null;
-    out.set(p.id, { recipeCost, margin, marginPct });
+    out.set(v.id, { recipeCost, margin, marginPct });
   }
   return out;
 }
@@ -151,14 +252,14 @@ export async function productCostRows(
 // Stock impact of a single sale (used for the negative-stock warning):
 // stock after = current stock − consumed quantity.
 export async function saleStockWarnings(
-  prisma: PrismaClient,
-  lines: { itemId: number; quantity: number }[]
+  db: PrismaClient,
+  lines: RecipeLine[]
 ): Promise<{ itemId: number; name: string; stockAfter: number }[]> {
   const warnings = [];
   for (const line of lines) {
-    const info = await itemStockInfo(prisma, line.itemId);
+    const info = await itemStockInfo(db, line.itemId);
     if (info.stock - line.quantity < 0) {
-      const item = await prisma.item.findUnique({ where: { id: line.itemId } });
+      const item = await db.item.findUnique({ where: { id: line.itemId } });
       warnings.push({
         itemId: line.itemId,
         name: item?.nameZh ?? item?.nameEn ?? String(line.itemId),

@@ -58,6 +58,37 @@ npm run dev                    # http://localhost:3000
 
 `DATABASE_URL` in `.env` points at `localhost:5432` for this workflow.
 
+## Product catalog — sync from the shop website
+
+Products can be tracked in two ways: created by hand (with a recipe) or
+synced from the shop's own website (Shopify). The website is only read by
+the SERVER (`SHOP_URL` in `.env`, default `https://1stbouquet.com` — its
+public `products.json`, no API key); the browser never calls the shop.
+
+- **Products page → "Sync from website"**: reads the whole catalog (~120
+  products, paged) and shows a selection list (image, title, sizes with
+  prices, search box). Only the products you tick are imported. "Sync
+  tracked products" updates the ones already tracked without importing.
+- **Every sync**: tracked products are updated automatically — title,
+  image, description, sizes and prices follow the website. Past sales keep
+  their recorded price and COGS. Tracked products that disappear from the
+  website are archived (never deleted — they may have sales history) and
+  come back automatically if the website restores them. A product YOU
+  archived (stop tracking) stays archived.
+- **New on website**: after the first sync (which only establishes a
+  baseline), products that appear on the website later show up in a list
+  with a count badge — import each with one click or dismiss it.
+- **Per size**: each website size (Medium / Large / …) is a variant with
+  its own price and its own recipe. Single-size products get one variant
+  called "Standard". Imported variants show as "Needs recipe" until you
+  fill their bill of materials (the website's stem guide is shown as a
+  hint: Mini 3–5, Small 7–9, Medium 13–16, Large 20–23, Extra Large 27–30
+  stems).
+- **Offline / graders**: the seed never calls the website; demo products
+  work without network. Sync is an optional action.
+- If the website is unreachable the sync fails with a bilingual message
+  and the existing data is kept unchanged.
+
 ## Receipt scanning — photo → AI → review → confirm (Phase 3)
 
 The main way to enter purchases: photograph the paper receipt at the flower

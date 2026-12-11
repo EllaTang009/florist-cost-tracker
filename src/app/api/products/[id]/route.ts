@@ -10,7 +10,13 @@ export async function GET(_request: Request, ctx: Ctx) {
     const { id } = await ctx.params;
     const product = await prisma.product.findUnique({
       where: { id: Number(id) },
-      include: { lines: { include: { item: true } }, photo: true },
+      include: {
+        variants: {
+          include: { lines: { include: { item: true } } },
+          orderBy: [{ id: "asc" }],
+        },
+        photo: true,
+      },
     });
     if (!product) throw new ApiError(404, "NOT_FOUND");
     return Response.json({ product: toProductDTO(product) });
@@ -27,7 +33,7 @@ export async function PUT(request: Request, ctx: Ctx) {
   });
 }
 
-// Products are never hard-deleted (sales reference them) — deactivate instead.
+// Products are never hard-deleted (sales reference them) — archive instead.
 export async function DELETE(_request: Request, ctx: Ctx) {
   return handleRoute(async () => {
     const { id } = await ctx.params;
@@ -36,9 +42,15 @@ export async function DELETE(_request: Request, ctx: Ctx) {
       const product = await prisma.product.update({
         where: { id: Number(id) },
         data: { isActive: false },
-        include: { lines: { include: { item: true } }, photo: true },
+        include: {
+          variants: {
+            include: { lines: { include: { item: true } } },
+            orderBy: [{ id: "asc" }],
+          },
+          photo: true,
+        },
       });
-      return Response.json({ product: toProductDTO(product), deactivated: true });
+      return Response.json({ product: toProductDTO(product), archived: true });
     }
     await prisma.product.delete({ where: { id: Number(id) } });
     return Response.json({ ok: true });

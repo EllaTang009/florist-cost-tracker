@@ -1,28 +1,46 @@
 import { prisma } from "@/lib/prisma";
 import { ApiError, handleRoute, readJson } from "@/lib/api";
 import { productInputSchema } from "@/lib/validation";
-import { createProduct, productCostRows, toProductDTO } from "@/lib/product-service";
+import { createProduct, toProductDTO, variantCostRows } from "@/lib/product-service";
+import { listNewOnWebsite, maxLastSynced } from "@/lib/shopify";
 
-const includeAll = { lines: { include: { item: true } }, photo: true } as const;
-
-// GET /api/products — list with recipe cost priced at current average costs.
+// GET /api/products — tracked products with their variants, each variant's
+// recipe cost priced at the current average item costs, plus the "New on
+// website" list and the last sync time.
 export async function GET() {
   return handleRoute(async () => {
     const products = await prisma.product.findMany({
-      include: includeAll,
+      include: {
+        variants: {
+          include: { lines: { include: { item: true } } },
+          orderBy: [{ id: "asc" }],
+        },
+        photo: true,
+      },
       orderBy: [{ isActive: "desc" }, { id: "asc" }],
     });
-    const costs = await productCostRows(prisma);
+    const costs = await variantCostRows(prisma);
     const rows = products.map((p) => {
-      const c = costs.get(p.id);
+      const dto = toProductDTO(p);
       return {
-        ...toProductDTO(p),
-        recipeCost: c?.recipeCost ?? null,
-        margin: c?.margin ?? null,
-        marginPct: c?.marginPct ?? null,
+        ...dto,
+        variants: dto.variants.map((v) => {
+          const c = costs.get(v.id);
+          return {
+            ...v,
+            recipeCost: c?.recipeCost ?? null,
+            margin: c?.margin ?? null,
+            marginPct: c?.marginPct ?? null,
+            needsRecipe: v.lines.length === 0,
+          };
+        }),
       };
     });
-    return Response.json({ products: rows });
+    return Response.json({
+      products: rows,
+      newOnWebsite: await listNewOnWebsite(prisma),
+      lastSyncedAt: (await maxLastSynced(prisma))?.toISOString() ?? null,
+    });
   });
 }
 

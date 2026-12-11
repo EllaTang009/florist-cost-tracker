@@ -1,6 +1,6 @@
-// Sale recording: consume stock per recipe line (with optional per-sale
-// adjustments) and snapshot the cost of goods — the COGS of a past sale
-// never moves when later purchases change the average cost.
+// Sale recording: consume stock per VARIANT recipe line (with optional
+// per-sale adjustments) and snapshot the cost of goods — the COGS of a past
+// sale never moves when later purchases change the average cost.
 import { prisma } from "@/lib/prisma";
 import { ApiError } from "@/lib/api";
 import { itemStockInfo } from "@/lib/stock";
@@ -20,6 +20,8 @@ type SaleWithRelations = {
   saleDate: Date;
   productId: number;
   product: { nameZh: string | null; nameEn: string | null };
+  productVariantId: number;
+  variant: { id: number; title: string };
   quantity: Prisma.Decimal | string | number;
   unitPrice: Prisma.Decimal | string | number;
   revenue: Prisma.Decimal | string | number;
@@ -39,7 +41,9 @@ export function toSaleDTO(s: SaleWithRelations) {
     id: s.id,
     saleDate: s.saleDate.toISOString(),
     productId: s.productId,
+    productVariantId: s.productVariantId,
     product: s.product,
+    variant: s.variant,
     quantity: Number(s.quantity),
     unitPrice: Number(s.unitPrice),
     revenue: Number(s.revenue),
@@ -55,12 +59,19 @@ export function toSaleDTO(s: SaleWithRelations) {
   };
 }
 
+const saleInclude = {
+  lines: { include: { item: true }, orderBy: { id: "asc" as const } },
+  product: { select: { nameZh: true, nameEn: true } },
+  variant: { select: { id: true, title: true } },
+} satisfies Prisma.SaleInclude;
+
 export async function createSale(input: SaleInput) {
-  const product = await prisma.product.findUnique({
-    where: { id: input.productId },
-    include: { lines: { include: { item: true } } },
+  const variant = await prisma.productVariant.findUnique({
+    where: { id: input.productVariantId },
+    include: { lines: { include: { item: true } }, product: { select: { id: true, nameZh: true, nameEn: true, defaultPrice: true } } },
   });
-  if (!product) throw new ApiError(400, "VALIDATION");
+  if (!variant || variant.productId !== input.productId) throw new ApiError(400, "VALIDATION");
+  const product = variant.product;
 
   // Consumed quantities: the payload's per-sale overrides, or the straight
   // recipe scaled by the sale quantity.
@@ -68,7 +79,7 @@ export async function createSale(input: SaleInput) {
   if (input.lines) {
     consumed = input.lines;
   } else {
-    consumed = product.lines.map((l) => ({
+    consumed = variant.lines.map((l) => ({
       itemId: l.itemId,
       quantity: Number(l.quantity) * input.quantity,
     }));
@@ -78,7 +89,7 @@ export async function createSale(input: SaleInput) {
   // Whole numbers for countable base units (2.5 stems is not a thing).
   for (const line of consumed) {
     const item =
-      product.lines.find((l) => l.itemId === line.itemId)?.item ??
+      variant.lines.find((l) => l.itemId === line.itemId)?.item ??
       (await prisma.item.findUnique({ where: { id: line.itemId } }));
     if (!item) throw new ApiError(400, "VALIDATION");
     if (factorMustBeInteger(item.baseUnit) && !Number.isInteger(line.quantity)) {
@@ -106,7 +117,7 @@ export async function createSale(input: SaleInput) {
   }
   cogs = round2(cogs);
 
-  const unitPrice = input.unitPrice ?? Number(product.defaultPrice);
+  const unitPrice = input.unitPrice ?? Number(variant.price);
   const revenue = round2(input.quantity * unitPrice);
 
   const [sale] = await prisma.$transaction([
@@ -114,6 +125,7 @@ export async function createSale(input: SaleInput) {
       data: {
         saleDate: new Date(`${input.saleDate}T12:00:00Z`),
         productId: product.id,
+        productVariantId: variant.id,
         quantity: input.quantity.toFixed(3),
         unitPrice: unitPrice.toFixed(2),
         revenue: revenue.toFixed(2),
@@ -121,10 +133,7 @@ export async function createSale(input: SaleInput) {
         note: input.note || null,
         lines: { create: lineData },
       },
-      include: {
-        lines: { include: { item: true } },
-        product: { select: { nameZh: true, nameEn: true } },
-      },
+      include: saleInclude,
     }),
   ]);
 
