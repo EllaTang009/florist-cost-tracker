@@ -89,6 +89,30 @@ public `products.json`, no API key); the browser never calls the shop.
 - If the website is unreachable the sync fails with a bilingual message
   and the existing data is kept unchanged.
 
+## AI recipe draft — one click, always confirmed by you
+
+Filling a variant's recipe by hand means transcribing what the website
+photo already shows. The recipe editor (Products → Edit recipe) has an
+**"AI suggest recipe"** button:
+
+- **What is sent**: the product's website image, title and description, the
+  size title ("Small — 20 stems", "9+1") and the shop's material list —
+  nothing else. The same provider configuration as receipt scanning is used
+  (`mock` by default, no API key needed; `openai-compatible` reads the
+  image from the public website URL — the browser never uploads anything).
+- **What comes back**: a DRAFT that only pre-fills the editor rows. Nothing
+  is saved — the recipe still goes through the same Save button and the
+  same server-side validation as a hand-typed one.
+- **AI names stay visible**: rows the AI could not match to a known item
+  are highlighted and say what it suggests ("AI suggests a new material:
+  Peony — create it on the Items page, then pick it here"); Save stays
+  disabled while such a row is unresolved. Low-confidence rows (AI
+  confidence < 0.6) get a "double-check" badge, mirroring receipt review.
+- **Stem-count check**: when the size title names a stem count, the app
+  adds up the FLOWER lines and warns (non-blocking, bilingual) when the
+  recipe doesn't add up to it — "This size looks like 20 stems, but the
+  recipe adds up to 24."
+
 ## Receipt scanning — photo → AI → review → confirm (Phase 3)
 
 The main way to enter purchases: photograph the paper receipt at the flower
@@ -156,7 +180,8 @@ docker compose up -d --force-recreate app   # apply new env in Docker
 ## Tests
 
 Tests cover the purchase math (unit conversion, rounding, currency
-conversion), the AI extraction schema, unit normalization, supplier/item
+conversion), the AI extraction schema, the AI recipe draft (schema, item
+matching, stem-count check, mock provider), unit normalization, supplier/item
 matching, the duplicate check, the mock provider — plus database-backed
 suites that exercise WAC costing, reports and the edit-preservation rules
 through the real services.

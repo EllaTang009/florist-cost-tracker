@@ -7,6 +7,7 @@ import { apiFetch, ApiClientError } from "@/lib/fetcher";
 import { displayName, errorMessage, formatDate } from "@/lib/format";
 import { formatMoney, type Currency } from "@/lib/currency";
 import { factorMustBeInteger } from "@/lib/units";
+import { stemCountFromTitle } from "@/lib/ai/recipe-suggest";
 import type { Unit } from "@prisma/client";
 import type {
   ItemDTO,
@@ -24,7 +25,18 @@ const btnGhost =
   "rounded-full border border-zinc-300 px-6 py-2 text-sm text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800";
 
 type ProductRow = ProductDTO & { variants: (ProductVariantDTO & { recipeCost: number | null; margin: number | null; marginPct: number | null; needsRecipe: boolean })[] };
-type DraftLine = { itemId: number; quantity: string };
+type DraftLine = { itemId: number; quantity: string; confidence?: number; newItemName?: string; newCategory?: "FLOWER" | "SUPPLY" };
+
+// AI confidence below this marks the row for double-checking.
+const AI_LOW_CONFIDENCE = 0.6;
+
+type SuggestResponse = {
+  rows: { itemId: number; rawItemName: string; quantity: string; confidence: number; category: "FLOWER" | "SUPPLY" }[];
+  expectedStems: number | null;
+  stemsTotal: number;
+  stemsMatch: boolean;
+  provider: string;
+};
 
 type SyncResult = {
   updated: number;
@@ -88,6 +100,9 @@ export default function ProductsBrowser({ baseCurrency }: { baseCurrency: string
   const [recipeCtx, setRecipeCtx] = useState<ProductRow | null>(null);
   const [copyFrom, setCopyFrom] = useState("");
   const [lightbox, setLightbox] = useState<string | null>(null);
+
+  // AI recipe draft (nothing saves until the owner presses Save).
+  const [aiThinking, setAiThinking] = useState(false);
 
   useEffect(() => {
     Promise.all([
@@ -236,6 +251,30 @@ export default function ProductsBrowser({ baseCurrency }: { baseCurrency: string
     setCopyFrom("");
   }
 
+  // AI draft: pre-fills the editor rows only — the same Save button (and the
+  // same /api/variants/[id]/recipe PUT) as a hand-typed recipe.
+  async function suggestRecipe() {
+    if (editing?.kind !== "recipe") return;
+    setError(null);
+    setAiThinking(true);
+    try {
+      const res = await apiFetch<SuggestResponse>(`/api/variants/${editing.variantId}/suggest-recipe`, { method: "POST" });
+      setForm((f) => ({
+        ...f,
+        lines: res.rows.map((r) => ({
+          itemId: r.itemId,
+          quantity: r.quantity,
+          confidence: r.confidence,
+          ...(r.itemId === 0 ? { newItemName: r.rawItemName, newCategory: r.category } : {}),
+        })),
+      }));
+    } catch (err) {
+      showError(err);
+    } finally {
+      setAiThinking(false);
+    }
+  }
+
   function setLine(idx: number, patch: Partial<DraftLine>) {
     setForm((f) => ({ ...f, lines: f.lines.map((l, i) => (i === idx ? { ...l, ...patch } : l)) }));
   }
@@ -337,7 +376,10 @@ export default function ProductsBrowser({ baseCurrency }: { baseCurrency: string
     return <span className="rounded-full bg-green-100 px-2 py-0.5 text-xs text-green-700 dark:bg-green-900/40 dark:text-green-300">{t("statusActive")}</span>;
   }
 
-  const formEnabled = (editing?.kind === "recipe" || editing?.kind === "new") && form.lines.length > 0;
+  const formEnabled =
+    (editing?.kind === "recipe" || editing?.kind === "new") &&
+    form.lines.length > 0 &&
+    form.lines.every((l) => l.itemId > 0);
 
   // Derived recipe-editor context (only when editing a variant recipe).
   const recipeImg =
@@ -348,6 +390,21 @@ export default function ProductsBrowser({ baseCurrency }: { baseCurrency: string
     editing?.kind === "recipe" && recipeCtx
       ? recipeCtx.variants.filter((x) => x.id !== editing.variantId && x.lines.length > 0)
       : [];
+
+  // Stem-count cross-check (live, non-blocking): when the variant title
+  // names a count ("Small — 20 stems", "9+1"), the suggested/matched FLOWER
+  // lines should add up to it.
+  const stemWarning = useMemo(() => {
+    if (editing?.kind !== "recipe" || !recipeVariant) return null;
+    const expected = stemCountFromTitle(recipeVariant.title);
+    if (expected == null || form.lines.length === 0) return null;
+    const total = form.lines.reduce((sum, l) => {
+      const item = items.find((it) => it.id === l.itemId);
+      const isFlower = item ? item.category === "FLOWER" : l.newCategory === "FLOWER";
+      return isFlower ? sum + (Number(l.quantity) || 0) : sum;
+    }, 0);
+    return Math.abs(total - expected) < 0.001 ? null : { expected, actual: total };
+  }, [editing, recipeVariant, form.lines, items]);
 
   return (
     <div className="mt-6">
@@ -556,21 +613,35 @@ export default function ProductsBrowser({ baseCurrency }: { baseCurrency: string
             </div>
           )}
 
-          <div className="mt-5">
-            <label className={label}>{t("recipe")}</label>
-            <p className="mt-1 text-xs text-zinc-400">{t("recipeHint")}</p>
+          <div className="mt-5 flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <label className={label}>{t("recipe")}</label>
+              <p className="mt-1 text-xs text-zinc-400">{t("recipeHint")}</p>
+            </div>
+            {editing.kind === "recipe" && (
+              <button type="button" className={btnGhost} disabled={aiThinking || saving} onClick={suggestRecipe}>
+                {aiThinking ? t("aiThinking") : t("aiSuggest")}
+              </button>
+            )}
+          </div>
             <div className="mt-2 space-y-2">
               {form.lines.map((l, idx) => {
                 const item = items.find((it) => it.id === l.itemId);
                 const whole = item ? factorMustBeInteger(item.baseUnit as Unit) : true;
                 const avg = avgByItem[l.itemId];
                 const lineCost = avg != null ? avg * (Number(l.quantity) || 0) : null;
+                const low = l.confidence != null && l.confidence < AI_LOW_CONFIDENCE;
                 return (
-                  <div key={idx} className="flex flex-wrap items-center gap-2">
+                  <div
+                    key={idx}
+                    className={`flex flex-wrap items-center gap-2 rounded-lg ${
+                      l.itemId === 0 || low ? "bg-amber-50 px-2 py-1 dark:bg-amber-950/30" : ""
+                    }`}
+                  >
                     <select
                       className={`${input} min-w-52`}
                       value={l.itemId}
-                      onChange={(e) => setLine(idx, { itemId: Number(e.target.value) })}
+                      onChange={(e) => setLine(idx, { itemId: Number(e.target.value), newItemName: undefined, newCategory: undefined })}
                     >
                       <option value="">{tc("select")}</option>
                       {items.map((it) => (
@@ -592,6 +663,16 @@ export default function ProductsBrowser({ baseCurrency }: { baseCurrency: string
                     <span className="w-20 text-sm tabular-nums text-zinc-500">
                       {lineCost != null ? money(lineCost) : "?"}
                     </span>
+                    {l.itemId === 0 && l.newItemName && (
+                      <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs text-amber-700 dark:bg-amber-900/40 dark:text-amber-300">
+                        {t("aiNewItem", { name: l.newItemName })}
+                      </span>
+                    )}
+                    {low && (
+                      <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs text-amber-700 dark:bg-amber-900/40 dark:text-amber-300">
+                        {t("aiLowConfidence")}
+                      </span>
+                    )}
                     <button type="button" className="text-sm text-red-600 hover:underline dark:text-red-400" onClick={() => setForm((f) => ({ ...f, lines: f.lines.filter((_, i) => i !== idx) }))}>
                       {tc("remove")}
                     </button>
@@ -605,6 +686,11 @@ export default function ProductsBrowser({ baseCurrency }: { baseCurrency: string
               >
                 {t("addLine")}
               </button>
+              {stemWarning && (
+                <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-700 dark:bg-amber-950/40 dark:text-amber-300">
+                  {t("aiStemsMismatch", { expected: stemWarning.expected, actual: stemWarning.actual })}
+                </p>
+              )}
             </div>
             <div className="mt-3 flex flex-wrap gap-x-6 gap-y-1 text-sm">
               <span>
@@ -621,7 +707,6 @@ export default function ProductsBrowser({ baseCurrency }: { baseCurrency: string
                 </strong>
               </span>
             </div>
-          </div>
 
           {error && <p className="mt-4 text-sm text-red-600 dark:text-red-400">{error}</p>}
 
