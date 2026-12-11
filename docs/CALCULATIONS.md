@@ -99,7 +99,9 @@ stock value = stock × avgCost
   rewrites the COGS of last month's sale. Wastage and stocktake lines are
   snapshotted the same way.
 - Items that were never purchased have average cost 0 — their sale COGS
-  snapshot is $0 until the first purchase lands.
+  snapshot is $0 until the first purchase lands. This overstates the
+  profit of such a sale, so the products page flags unpriced ingredients
+  ("cost incomplete"); the fix is to enter the missing purchase.
 - **Negative stock is allowed and highlighted** (red on the stock page, a
   warning after saving a sale). It usually means a purchase was not
   recorded; no purchase is silently invented.
@@ -121,6 +123,26 @@ stock value = stock × avgCost
 The bouquet's recipe cost on the products page uses the *current* average
 ($1.70); the sale's recorded COGS ($18.70) stays $18.70 forever.
 
+### Why this averaging method, and its limits
+
+The average is a **cumulative weighted average** over all purchases of the
+item (weighted by quantity, so a large cheap purchase counts more than a
+small expensive one). It was chosen because it is simple, transparent (the
+tooltip can say exactly which purchases it comes from) and needs no stock
+counters.
+
+Known limitation, documented on purpose: because the average covers *all*
+past purchases, a price from months ago still has some influence. For
+fresh-cut flowers, which are sold or wasted within about a week, a better
+method is a **moving average over the stock on hand** or **first-in,
+first-out by purchase batch**, combined with shelf-life tracking — so the
+cost reflects this week's flowers and unsold stems become wastage at their
+own batch cost. Both are listed as future work in the README. Until then,
+recording wastage promptly is what keeps the cost realistic: the real cost
+of a flower is what was spent divided by the stems actually **sold**, e.g.
+100 stems bought for $150, 80 sold and 20 wasted → $1.50 per stem bought,
+but **$1.875 per stem sold** (wastage rate 20%).
+
 ### Worked example 4 — CNY purchase in the average
 
 > Satin ribbon: 4 rolls × ¥28.00, 25 m per roll, rate 0.1398 →
@@ -130,9 +152,13 @@ The bouquet's recipe cost on the products page uses the *current* average
 
 ## Products, sales, wastage, stocktake
 
-- **Recipe cost** = Σ (quantity × item's current avgCost) — "unknown"
-  until every ingredient has at least one purchase. Margin = default
-  price − recipe cost.
+- **Recipe cost** = Σ (quantity × item's current avgCost). Each recipe
+  line is shown as `quantity × avgCost = line cost`, and tapping the unit
+  cost shows where it comes from (number of purchases, last purchase date
+  and supplier). If some ingredients have never been purchased, the app
+  shows a **partial cost** and lists the unpriced items; the margin stays
+  empty, because a margin on a partial cost would overstate profit.
+  Margin = variant price − recipe cost.
 - **Sales** record the product, quantity and actual price (prefilled with
   the default). Materials consumed = recipe × quantity, editable per sale.
   Revenue and COGS are snapshotted at save time.

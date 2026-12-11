@@ -160,6 +160,11 @@ the verification myself. The process:
   snapshots, so they are stable forever.
 - **Result**: the stock suite verifies average-cost math and the sale
   snapshot behavior against the real database.
+- **Reviewed limitation**: the average is cumulative over all purchases of
+  an item. For fresh-cut flowers that sell or wilt within a week, a moving
+  average over stock on hand (or FIFO by batch) plus shelf-life tracking
+  would be more realistic; this was identified with the owner and is
+  documented as future work in the README and CALCULATIONS.md.
 
 ### 8. AI recipe drafts: a pre-fill, never a write
 
