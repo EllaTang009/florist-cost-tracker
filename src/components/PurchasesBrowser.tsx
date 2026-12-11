@@ -66,7 +66,7 @@ export default function PurchasesBrowser({ baseCurrency }: { baseCurrency: strin
 
   return (
     <div className="mt-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="z-20 bg-zinc-50 py-2 dark:bg-black md:sticky md:top-[8rem]">
         <div className="flex flex-wrap items-center gap-3">
           <input
             type="month"
@@ -110,18 +110,18 @@ export default function PurchasesBrowser({ baseCurrency }: { baseCurrency: strin
         </p>
       )}
 
-      <div className="mt-4 overflow-x-auto rounded-xl border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-950">
-        <table className="w-full text-left text-sm">
+      <div className="mt-4 overflow-x-auto rounded-xl border border-zinc-200 bg-white lg:overflow-visible dark:border-zinc-800 dark:bg-zinc-950">
+        <table className="w-full text-left text-sm lg:rounded-lg">
           <thead className="border-b border-zinc-200 text-xs uppercase tracking-wide text-zinc-500 dark:border-zinc-800 dark:text-zinc-400">
             <tr>
-              <th className="px-4 py-3">{sortButton("orderDate", t("orderDate"))}</th>
-              <th className="px-4 py-3">{sortButton("createdAt", t("enteredAt"))}</th>
-              <th className="px-4 py-3">{t("supplier")}</th>
-              <th className="px-4 py-3">{t("source")}</th>
-              <th className="px-4 py-3">{t("invoiceNumber")}</th>
-              <th className="px-4 py-3">{t("lines")}</th>
-              <th className="px-4 py-3">{t("currency")}</th>
-              <th className="px-4 py-3">{t("total")}</th>
+              <th className="bg-white px-4 py-3 lg:sticky lg:top-[11.5rem] z-10 dark:bg-zinc-950">{sortButton("orderDate", t("orderDate"))}</th>
+              <th className="bg-white px-4 py-3 lg:sticky lg:top-[11.5rem] z-10 dark:bg-zinc-950">{sortButton("createdAt", t("enteredAt"))}</th>
+              <th className="bg-white px-4 py-3 lg:sticky lg:top-[11.5rem] z-10 dark:bg-zinc-950">{t("supplier")}</th>
+              <th className="bg-white px-4 py-3 lg:sticky lg:top-[11.5rem] z-10 dark:bg-zinc-950">{t("source")}</th>
+              <th className="bg-white px-4 py-3 lg:sticky lg:top-[11.5rem] z-10 dark:bg-zinc-950">{t("invoiceNumber")}</th>
+              <th className="bg-white px-4 py-3 lg:sticky lg:top-[11.5rem] z-10 dark:bg-zinc-950">{t("lines")}</th>
+              <th className="bg-white px-4 py-3 lg:sticky lg:top-[11.5rem] z-10 dark:bg-zinc-950">{t("currency")}</th>
+              <th className="bg-white px-4 py-3 lg:sticky lg:top-[11.5rem] z-10 dark:bg-zinc-950">{t("total")}</th>
             </tr>
           </thead>
           <tbody>

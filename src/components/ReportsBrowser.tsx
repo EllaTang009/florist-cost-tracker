@@ -77,6 +77,7 @@ export default function ReportsBrowser({ baseCurrency }: { baseCurrency: string 
 
   return (
     <div className="mt-6">
+      <div className="z-20 bg-zinc-50 py-2 dark:bg-black md:sticky md:top-[8rem]">
       {/* month / month-range picker */}
       <div className="flex flex-wrap items-end gap-3">
         <div>
@@ -149,6 +150,7 @@ export default function ReportsBrowser({ baseCurrency }: { baseCurrency: string 
             {x.label}
           </button>
         ))}
+        </div>
       </div>
 
       {!rangeValid ? (
@@ -200,7 +202,7 @@ function Preset({ onClick, children }: { onClick: () => void; children: React.Re
 
 function TableShell({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <div className="mt-4 overflow-x-auto rounded-xl border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-950">
+    <div className="mt-4 overflow-x-auto rounded-xl border border-zinc-200 bg-white lg:overflow-visible dark:border-zinc-800 dark:bg-zinc-950">
       <div className="flex items-center justify-between px-4 pt-3">
         <p className="text-xs font-medium uppercase tracking-wide text-zinc-500">{title}</p>
       </div>
@@ -294,7 +296,7 @@ function ItemsTab({
   function th(key: SortKey, label: string, right = false) {
     const active = sort.key === key;
     return (
-      <th className={`px-4 py-2 ${right ? "text-right" : ""}`}>
+      <th className={`bg-white px-4 py-2 lg:sticky lg:top-[15.5rem] z-10 dark:bg-zinc-950 ${right ? "text-right" : ""}`}>
         <button
           type="button"
           onClick={() => setSort({ key, desc: active ? !sort.desc : true })}
@@ -344,10 +346,10 @@ function ItemsTab({
           <thead className="border-b border-zinc-200 text-xs text-zinc-500 dark:border-zinc-800">
             <tr>
               {th("name", t("colItem"))}
-              <th className="px-4 py-2">{t("colSubcategory")}</th>
+              <th className="bg-white px-4 py-2 lg:sticky lg:top-[15.5rem] z-10 dark:bg-zinc-950">{t("colSubcategory")}</th>
               {th("qty", t("colQty"), true)}
               {th("spend", t("colSpend"), true)}
-              <th className="px-4 py-2 text-right">{t("colSpendCny")}</th>
+              <th className="bg-white px-4 py-2 lg:sticky lg:top-[15.5rem] z-10 dark:bg-zinc-950 text-right">{t("colSpendCny")}</th>
               {th("avg", t("colAvg"), true)}
               {th("purchases", t("colPurchases"), true)}
             </tr>
@@ -424,8 +426,8 @@ function CategoriesTab({
             <table className="w-full text-left text-sm">
               <thead className="border-b border-zinc-200 text-xs uppercase tracking-wide text-zinc-500 dark:border-zinc-800">
                 <tr>
-                  <th className="px-4 py-2">{t("colSubcategory")}</th>
-                  <th className="px-4 py-2 text-right">{t("colSpend")}</th>
+                  <th className="bg-white px-4 py-2 lg:sticky lg:top-[15.5rem] z-10 dark:bg-zinc-950">{t("colSubcategory")}</th>
+                  <th className="bg-white px-4 py-2 lg:sticky lg:top-[15.5rem] z-10 dark:bg-zinc-950 text-right">{t("colSpend")}</th>
                 </tr>
               </thead>
               <tbody>
@@ -481,12 +483,12 @@ function SuppliersTab({
         <table className="w-full text-left text-sm">
           <thead className="border-b border-zinc-200 text-xs uppercase tracking-wide text-zinc-500 dark:border-zinc-800">
             <tr>
-              <th className="px-4 py-2">{t("colSupplier")}</th>
-              <th className="px-4 py-2 text-right">{t("colSpend")}</th>
-              <th className="px-4 py-2 text-right">{t("colSpendCny")}</th>
-              <th className="px-4 py-2 text-right">{t("colShare")}</th>
-              <th className="px-4 py-2 text-right">{t("colOrders")}</th>
-              <th className="px-4 py-2 text-right">{t("colSavings")}</th>
+              <th className="bg-white px-4 py-2 lg:sticky lg:top-[15.5rem] z-10 dark:bg-zinc-950">{t("colSupplier")}</th>
+              <th className="bg-white px-4 py-2 lg:sticky lg:top-[15.5rem] z-10 dark:bg-zinc-950 text-right">{t("colSpend")}</th>
+              <th className="bg-white px-4 py-2 lg:sticky lg:top-[15.5rem] z-10 dark:bg-zinc-950 text-right">{t("colSpendCny")}</th>
+              <th className="bg-white px-4 py-2 lg:sticky lg:top-[15.5rem] z-10 dark:bg-zinc-950 text-right">{t("colShare")}</th>
+              <th className="bg-white px-4 py-2 lg:sticky lg:top-[15.5rem] z-10 dark:bg-zinc-950 text-right">{t("colOrders")}</th>
+              <th className="bg-white px-4 py-2 lg:sticky lg:top-[15.5rem] z-10 dark:bg-zinc-950 text-right">{t("colSavings")}</th>
             </tr>
           </thead>
           <tbody>
@@ -560,12 +562,12 @@ function ProductsTab({
         <table className="w-full text-left text-sm">
           <thead className="border-b border-zinc-200 text-xs uppercase tracking-wide text-zinc-500 dark:border-zinc-800">
             <tr>
-              <th className="px-4 py-2">{t("colProduct")}</th>
-              <th className="px-4 py-2 text-right">{t("colQty")}</th>
-              <th className="px-4 py-2 text-right">{t("colRevenue")}</th>
-              <th className="px-4 py-2 text-right">{t("colCogs")}</th>
-              <th className="px-4 py-2 text-right">{t("colProfit")}</th>
-              <th className="px-4 py-2 text-right">{t("colMargin")}</th>
+              <th className="bg-white px-4 py-2 lg:sticky lg:top-[15.5rem] z-10 dark:bg-zinc-950">{t("colProduct")}</th>
+              <th className="bg-white px-4 py-2 lg:sticky lg:top-[15.5rem] z-10 dark:bg-zinc-950 text-right">{t("colQty")}</th>
+              <th className="bg-white px-4 py-2 lg:sticky lg:top-[15.5rem] z-10 dark:bg-zinc-950 text-right">{t("colRevenue")}</th>
+              <th className="bg-white px-4 py-2 lg:sticky lg:top-[15.5rem] z-10 dark:bg-zinc-950 text-right">{t("colCogs")}</th>
+              <th className="bg-white px-4 py-2 lg:sticky lg:top-[15.5rem] z-10 dark:bg-zinc-950 text-right">{t("colProfit")}</th>
+              <th className="bg-white px-4 py-2 lg:sticky lg:top-[15.5rem] z-10 dark:bg-zinc-950 text-right">{t("colMargin")}</th>
             </tr>
           </thead>
           <tbody>
@@ -653,11 +655,11 @@ function TrendTab({ to, money, monthLabel }: { to: string; money: Money; monthLa
           <table className="w-full text-left text-sm">
             <thead className="border-b border-zinc-200 text-xs uppercase tracking-wide text-zinc-500 dark:border-zinc-800">
               <tr>
-                <th className="px-4 py-2">{t("colMonth")}</th>
-                <th className="px-4 py-2 text-right">{t("cat_FLOWER")}</th>
-                <th className="px-4 py-2 text-right">{t("cat_SUPPLY")}</th>
-                <th className="px-4 py-2 text-right">{t("colFees")}</th>
-                <th className="px-4 py-2 text-right">{t("colTotal")}</th>
+                <th className="bg-white px-4 py-2 lg:sticky lg:top-[15.5rem] z-10 dark:bg-zinc-950">{t("colMonth")}</th>
+                <th className="bg-white px-4 py-2 lg:sticky lg:top-[15.5rem] z-10 dark:bg-zinc-950 text-right">{t("cat_FLOWER")}</th>
+                <th className="bg-white px-4 py-2 lg:sticky lg:top-[15.5rem] z-10 dark:bg-zinc-950 text-right">{t("cat_SUPPLY")}</th>
+                <th className="bg-white px-4 py-2 lg:sticky lg:top-[15.5rem] z-10 dark:bg-zinc-950 text-right">{t("colFees")}</th>
+                <th className="bg-white px-4 py-2 lg:sticky lg:top-[15.5rem] z-10 dark:bg-zinc-950 text-right">{t("colTotal")}</th>
               </tr>
             </thead>
             <tbody>
@@ -779,15 +781,15 @@ function HistoryTab({ to, money, monthLabel, locale }: { to: string; money: Mone
           </div>
 
           <TableShell title={`${t("tabHistory")} · ${displayName(locale, report.item)}`}>
-            <div className="overflow-x-auto">
+            <div className="overflow-x-auto lg:overflow-visible">
               <table className="w-full text-left text-sm">
                 <thead className="border-b border-zinc-200 text-xs uppercase tracking-wide text-zinc-500 dark:border-zinc-800">
                   <tr>
-                    <th className="px-4 py-2">{t("colMonth")}</th>
-                    <th className="px-4 py-2 text-right">{t("colQty")}</th>
-                    <th className="px-4 py-2 text-right">{t("colSpend")}</th>
-                    <th className="px-4 py-2 text-right">{t("colAvg")}</th>
-                    <th className="px-4 py-2 text-right">{t("colAvgCny")}</th>
+                    <th className="bg-white px-4 py-2 lg:sticky lg:top-[15.5rem] z-10 dark:bg-zinc-950">{t("colMonth")}</th>
+                    <th className="bg-white px-4 py-2 lg:sticky lg:top-[15.5rem] z-10 dark:bg-zinc-950 text-right">{t("colQty")}</th>
+                    <th className="bg-white px-4 py-2 lg:sticky lg:top-[15.5rem] z-10 dark:bg-zinc-950 text-right">{t("colSpend")}</th>
+                    <th className="bg-white px-4 py-2 lg:sticky lg:top-[15.5rem] z-10 dark:bg-zinc-950 text-right">{t("colAvg")}</th>
+                    <th className="bg-white px-4 py-2 lg:sticky lg:top-[15.5rem] z-10 dark:bg-zinc-950 text-right">{t("colAvgCny")}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -810,16 +812,16 @@ function HistoryTab({ to, money, monthLabel, locale }: { to: string; money: Mone
           </TableShell>
 
           <TableShell title={t("historyBySupplier")}>
-            <div className="overflow-x-auto">
+            <div className="overflow-x-auto lg:overflow-visible">
               <table className="w-full text-left text-sm">
                 <thead className="border-b border-zinc-200 text-xs uppercase tracking-wide text-zinc-500 dark:border-zinc-800">
                   <tr>
-                    <th className="px-4 py-2">{t("colSupplier")}</th>
-                    <th className="px-4 py-2 text-right">{t("colOrders")}</th>
-                    <th className="px-4 py-2 text-right">{t("colQty")}</th>
-                    <th className="px-4 py-2 text-right">{t("colSpend")}</th>
-                    <th className="px-4 py-2 text-right">{t("colAvg")}</th>
-                    <th className="px-4 py-2 text-right">{t("colAvgCny")}</th>
+                    <th className="bg-white px-4 py-2 lg:sticky lg:top-[15.5rem] z-10 dark:bg-zinc-950">{t("colSupplier")}</th>
+                    <th className="bg-white px-4 py-2 lg:sticky lg:top-[15.5rem] z-10 dark:bg-zinc-950 text-right">{t("colOrders")}</th>
+                    <th className="bg-white px-4 py-2 lg:sticky lg:top-[15.5rem] z-10 dark:bg-zinc-950 text-right">{t("colQty")}</th>
+                    <th className="bg-white px-4 py-2 lg:sticky lg:top-[15.5rem] z-10 dark:bg-zinc-950 text-right">{t("colSpend")}</th>
+                    <th className="bg-white px-4 py-2 lg:sticky lg:top-[15.5rem] z-10 dark:bg-zinc-950 text-right">{t("colAvg")}</th>
+                    <th className="bg-white px-4 py-2 lg:sticky lg:top-[15.5rem] z-10 dark:bg-zinc-950 text-right">{t("colAvgCny")}</th>
                   </tr>
                 </thead>
                 <tbody>

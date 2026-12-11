@@ -82,6 +82,13 @@ export default function ProductsBrowser({ baseCurrency }: { baseCurrency: string
   }>({ nameZh: "", nameEn: "", defaultPrice: "", photoId: null, photoUrl: null, isActive: true, lines: [] });
   const [saving, setSaving] = useState(false);
 
+  // Recipe-editor context: which product/variant is being edited, so the
+  // form can show the website image, bilingual name, description and let
+  // the owner copy a recipe from a sibling variant.
+  const [recipeCtx, setRecipeCtx] = useState<ProductRow | null>(null);
+  const [copyFrom, setCopyFrom] = useState("");
+  const [lightbox, setLightbox] = useState<string | null>(null);
+
   useEffect(() => {
     Promise.all([
       apiFetch<{ products: ProductRow[]; newOnWebsite: ShopCatalogEntry[]; lastSyncedAt: string | null }>("/api/products"),
@@ -173,8 +180,16 @@ export default function ProductsBrowser({ baseCurrency }: { baseCurrency: string
   }
 
   // ---------- forms ----------
+  function closeEditor() {
+    setEditing(null);
+    setRecipeCtx(null);
+    setCopyFrom("");
+  }
+
   function startCreate() {
     setForm({ nameZh: "", nameEn: "", defaultPrice: "", photoId: null, photoUrl: null, isActive: true, lines: [] });
+    setRecipeCtx(null);
+    setCopyFrom("");
     setEditing({ kind: "new" });
   }
 
@@ -191,6 +206,8 @@ export default function ProductsBrowser({ baseCurrency }: { baseCurrency: string
         isActive: product.isActive,
         lines: (standard?.lines ?? []).map((l) => ({ itemId: l.itemId, quantity: String(l.quantity) })),
       });
+      setRecipeCtx(null);
+      setCopyFrom("");
       setEditing({ kind: "product", id: p.id });
     } catch (err) {
       setError(errorMessage(te, (err as ApiClientError).code));
@@ -207,7 +224,16 @@ export default function ProductsBrowser({ baseCurrency }: { baseCurrency: string
       isActive: true,
       lines: v.lines.map((l) => ({ itemId: l.itemId, quantity: String(l.quantity) })),
     });
+    setRecipeCtx(p);
+    setCopyFrom("");
     setEditing({ kind: "recipe", productId: p.id, variantId: v.id });
+  }
+
+  function copySiblingRecipe() {
+    const sibling = recipeCtx?.variants.find((x) => String(x.id) === copyFrom);
+    if (!sibling) return;
+    setForm((f) => ({ ...f, lines: sibling.lines.map((l) => ({ itemId: l.itemId, quantity: String(l.quantity) })) }));
+    setCopyFrom("");
   }
 
   function setLine(idx: number, patch: Partial<DraftLine>) {
@@ -277,7 +303,7 @@ export default function ProductsBrowser({ baseCurrency }: { baseCurrency: string
           }),
         });
       }
-      setEditing(null);
+      closeEditor();
       setReloadKey((k) => k + 1);
     } catch (err) {
       setError(errorMessage(te, (err as ApiClientError).code));
@@ -297,8 +323,7 @@ export default function ProductsBrowser({ baseCurrency }: { baseCurrency: string
     }
   }
 
-  const editingOpen = editing != null;
-  const formTitle =
+  const editingOpen = editing != null;  const formTitle =
     editing?.kind === "recipe"
       ? t("editRecipeTitle")
       : editing?.kind === "new"
@@ -314,10 +339,21 @@ export default function ProductsBrowser({ baseCurrency }: { baseCurrency: string
 
   const formEnabled = (editing?.kind === "recipe" || editing?.kind === "new") && form.lines.length > 0;
 
+  // Derived recipe-editor context (only when editing a variant recipe).
+  const recipeImg =
+    editing?.kind === "recipe" && recipeCtx ? (recipeCtx.imageUrl ?? recipeCtx.photo?.url ?? null) : null;
+  const recipeVariant =
+    editing?.kind === "recipe" && recipeCtx ? (recipeCtx.variants.find((x) => x.id === editing.variantId) ?? null) : null;
+  const recipeSiblings =
+    editing?.kind === "recipe" && recipeCtx
+      ? recipeCtx.variants.filter((x) => x.id !== editing.variantId && x.lines.length > 0)
+      : [];
+
   return (
     <div className="mt-6">
       {!editingOpen && (
-        <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="z-20 bg-zinc-50 py-2 dark:bg-black md:sticky md:top-[8rem]">
+          <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2">
             <input
               className={`${input} w-56`}
@@ -339,6 +375,7 @@ export default function ProductsBrowser({ baseCurrency }: { baseCurrency: string
             <button className={btnGhost} onClick={startCreate}>
               {t("newProduct")}
             </button>
+          </div>
           </div>
         </div>
       )}
@@ -446,15 +483,76 @@ export default function ProductsBrowser({ baseCurrency }: { baseCurrency: string
               </div>
             </div>
           )}
-          {editing.kind === "recipe" && (
-            <div className="mt-2 grid gap-4 sm:grid-cols-2">
-              <div>
-                <label className={label}>{t("variantPrice")}</label>
-                <input className={`${input} bg-zinc-100 dark:bg-zinc-800`} value={form.defaultPrice} readOnly />
+          {editing.kind === "recipe" && recipeCtx && (
+            <div className="mt-4 flex flex-wrap items-start gap-4 rounded-xl border border-zinc-200 bg-zinc-50 p-4 dark:border-zinc-800 dark:bg-zinc-900">
+              <button
+                type="button"
+                disabled={!recipeImg}
+                onClick={() => recipeImg && setLightbox(recipeImg)}
+                className="shrink-0 disabled:cursor-default"
+                title={recipeImg ? t("enlargeImage") : undefined}
+              >
+                {recipeImg ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={recipeImg} alt="" className="h-20 w-20 rounded-lg object-cover" />
+                ) : (
+                  <span className="flex h-20 w-20 items-center justify-center rounded-lg bg-zinc-200 text-2xl text-zinc-400 dark:bg-zinc-800">🌸</span>
+                )}
+              </button>
+              <div className="min-w-52 flex-1">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                  <span className="text-base font-semibold text-zinc-900 dark:text-zinc-50">
+                    {recipeCtx.nameEn ?? recipeCtx.nameZh ?? ""}
+                  </span>
+                  {recipeCtx.nameEn && recipeCtx.nameZh && (
+                    <span className="text-sm text-zinc-500 dark:text-zinc-400">· {recipeCtx.nameZh}</span>
+                  )}
+                  {recipeVariant && (
+                    <>
+                      <span className="rounded-full bg-zinc-200 px-2 py-0.5 text-xs font-medium text-zinc-700 dark:bg-zinc-700 dark:text-zinc-200">
+                        {recipeVariant.title}
+                      </span>
+                      <span className="text-sm font-medium tabular-nums text-zinc-900 dark:text-zinc-50">{money(recipeVariant.price)}</span>
+                    </>
+                  )}
+                </div>
+                {recipeCtx.description && (
+                  <details className="mt-1">
+                    <summary className="cursor-pointer select-none text-xs text-blue-600 hover:underline dark:text-blue-400">
+                      {t("websiteDescription")}
+                    </summary>
+                    <p className="mt-1 max-h-40 overflow-y-auto whitespace-pre-line text-xs text-zinc-600 dark:text-zinc-300">
+                      {recipeCtx.description}
+                    </p>
+                  </details>
+                )}
+                <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
+                  {recipeCtx.productUrl && (
+                    <a href={recipeCtx.productUrl} target="_blank" rel="noreferrer" className="text-blue-600 hover:underline dark:text-blue-400">
+                      {t("viewOnWebsite")}
+                    </a>
+                  )}
+                  <span className="text-zinc-500 dark:text-zinc-400">{t("sizeGuideHint")}</span>
+                </div>
               </div>
-              <div className="flex items-end">
-                <p className="text-xs text-zinc-500 dark:text-zinc-400">{t("sizeGuideHint")}</p>
-              </div>
+              {recipeSiblings.length > 0 && (
+                <div className="flex flex-wrap items-end gap-2">
+                  <div>
+                    <label className={label}>{t("copyFrom")}</label>
+                    <select className={`${input} mt-1`} value={copyFrom} onChange={(e) => setCopyFrom(e.target.value)}>
+                      <option value="">{t("copyFromNone")}</option>
+                      {recipeSiblings.map((s) => (
+                        <option key={s.id} value={String(s.id)}>
+                          {s.title} ({s.lines.length})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <button type="button" className={btnGhost} disabled={!copyFrom} onClick={copySiblingRecipe}>
+                    {t("copyRecipe")}
+                  </button>
+                </div>
+              )}
             </div>
           )}
 
@@ -540,7 +638,7 @@ export default function ProductsBrowser({ baseCurrency }: { baseCurrency: string
             >
               {tc("save")}
             </button>
-            <button type="button" onClick={() => setEditing(null)} className={btnGhost}>
+            <button type="button" onClick={closeEditor} className={btnGhost}>
               {tc("cancel")}
             </button>
           </div>
@@ -549,7 +647,7 @@ export default function ProductsBrowser({ baseCurrency }: { baseCurrency: string
 
       {/* catalog selection modal */}
       {catalogOpen && (
-        <div className="fixed inset-0 z-40 flex items-start justify-center overflow-y-auto bg-black/40 p-4 sm:p-8" onClick={() => setCatalogOpen(false)}>
+        <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/40 p-4 sm:p-8" onClick={() => setCatalogOpen(false)}>
           <div className="w-full max-w-3xl rounded-xl border border-zinc-200 bg-white p-6 shadow-xl dark:border-zinc-800 dark:bg-zinc-950" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between gap-4">
               <h3 className="text-base font-semibold text-zinc-900 dark:text-zinc-50">{t("catalogTitle")}</h3>
@@ -622,16 +720,16 @@ export default function ProductsBrowser({ baseCurrency }: { baseCurrency: string
 
       {/* product list */}
       {!editingOpen && (
-        <div className="mt-4 overflow-x-auto rounded-xl border border-zinc-200 dark:border-zinc-800">
+        <div className="mt-4 overflow-x-auto rounded-xl border border-zinc-200 lg:overflow-visible dark:border-zinc-800">
           <table className="w-full text-sm">
             <thead className="bg-zinc-50 text-left text-xs uppercase tracking-wide text-zinc-500 dark:bg-zinc-900">
               <tr>
-                <th className="px-4 py-2">{t("colProduct")}</th>
-                <th className="px-4 py-2">{t("colVariant")}</th>
-                <th className="px-4 py-2">{t("colPrice")}</th>
-                <th className="px-4 py-2">{t("colRecipeCost")}</th>
-                <th className="px-4 py-2">{t("colMargin")}</th>
-                <th className="px-4 py-2">{t("colActions")}</th>
+                <th className="bg-zinc-50 px-4 py-2 lg:sticky lg:top-[11.5rem] z-10 dark:bg-zinc-900">{t("colProduct")}</th>
+                <th className="bg-zinc-50 px-4 py-2 lg:sticky lg:top-[11.5rem] z-10 dark:bg-zinc-900">{t("colVariant")}</th>
+                <th className="bg-zinc-50 px-4 py-2 lg:sticky lg:top-[11.5rem] z-10 dark:bg-zinc-900">{t("colPrice")}</th>
+                <th className="bg-zinc-50 px-4 py-2 lg:sticky lg:top-[11.5rem] z-10 dark:bg-zinc-900">{t("colRecipeCost")}</th>
+                <th className="bg-zinc-50 px-4 py-2 lg:sticky lg:top-[11.5rem] z-10 dark:bg-zinc-900">{t("colMargin")}</th>
+                <th className="bg-zinc-50 px-4 py-2 lg:sticky lg:top-[11.5rem] z-10 dark:bg-zinc-900">{t("colActions")}</th>
               </tr>
             </thead>
             <tbody>
@@ -723,6 +821,14 @@ export default function ProductsBrowser({ baseCurrency }: { baseCurrency: string
         </div>
       )}
       {error && !editingOpen && !catalogOpen && <p className="mt-4 text-sm text-red-600 dark:text-red-400">{error}</p>}
+
+      {/* enlarged product image */}
+      {lightbox && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4" onClick={() => setLightbox(null)}>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={lightbox} alt="" className="max-h-[90vh] max-w-full rounded-lg object-contain" />
+        </div>
+      )}
     </div>
   );
 }

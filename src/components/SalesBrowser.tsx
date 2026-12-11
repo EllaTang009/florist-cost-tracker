@@ -273,18 +273,18 @@ export default function SalesBrowser({ baseCurrency }: { baseCurrency: string })
 
       <div>
         <h2 className="text-base font-semibold text-zinc-900 dark:text-zinc-50">{t("historyTitle")}</h2>
-        <div className="mt-3 overflow-x-auto rounded-xl border border-zinc-200 dark:border-zinc-800">
+        <div className="mt-3 overflow-x-auto rounded-xl border border-zinc-200 lg:overflow-visible dark:border-zinc-800">
           <table className="w-full text-sm">
             <thead className="bg-zinc-50 text-left text-xs uppercase tracking-wide text-zinc-500 dark:bg-zinc-900">
               <tr>
-                <th className="px-4 py-2">{t("date")}</th>
-                <th className="px-4 py-2">{t("product")}</th>
-                <th className="px-4 py-2">{t("quantity")}</th>
-                <th className="px-4 py-2">{t("revenue")}</th>
-                <th className="px-4 py-2">{t("cost")}</th>
-                <th className="px-4 py-2">{t("profit")}</th>
-                <th className="px-4 py-2">{t("margin")}</th>
-                <th className="px-4 py-2"></th>
+                <th className="bg-zinc-50 px-4 py-2 lg:sticky lg:top-[8rem] z-10 dark:bg-zinc-900">{t("date")}</th>
+                <th className="bg-zinc-50 px-4 py-2 lg:sticky lg:top-[8rem] z-10 dark:bg-zinc-900">{t("product")}</th>
+                <th className="bg-zinc-50 px-4 py-2 lg:sticky lg:top-[8rem] z-10 dark:bg-zinc-900">{t("quantity")}</th>
+                <th className="bg-zinc-50 px-4 py-2 lg:sticky lg:top-[8rem] z-10 dark:bg-zinc-900">{t("revenue")}</th>
+                <th className="bg-zinc-50 px-4 py-2 lg:sticky lg:top-[8rem] z-10 dark:bg-zinc-900">{t("cost")}</th>
+                <th className="bg-zinc-50 px-4 py-2 lg:sticky lg:top-[8rem] z-10 dark:bg-zinc-900">{t("profit")}</th>
+                <th className="bg-zinc-50 px-4 py-2 lg:sticky lg:top-[8rem] z-10 dark:bg-zinc-900">{t("margin")}</th>
+                <th className="bg-zinc-50 px-4 py-2 lg:sticky lg:top-[8rem] z-10 dark:bg-zinc-900"></th>
               </tr>
             </thead>
             <tbody>

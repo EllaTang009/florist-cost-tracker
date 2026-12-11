@@ -189,3 +189,18 @@ node prisma/cleanup-test-data.mjs --apply  # delete those rows (+ upload files)
 It only deletes rows carrying the test markers or far-future test dates
 (years ≥ 2030); seed and business data are never matched.
 
+The suite can also run inside Docker against the compose database — this
+creates the same `florist_test` database on the `db` container:
+
+```powershell
+docker compose run --build --rm test
+```
+
+## Future work
+
+- **Photo stocktake.** The stocktake runner already accepts reference photos
+  of shelves; a future version could read the counted quantities from those
+  photos (vision AI) the same way receipt scanning extracts purchase lines —
+  propose draft counts per item, keep the human in the loop to confirm, and
+  never save before confirmation.
+

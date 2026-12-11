@@ -71,7 +71,7 @@ export default function ItemsBrowser() {
 
   return (
     <div className="mt-6">
-      <div className="flex flex-wrap items-center gap-3">
+      <div className="z-20 bg-zinc-50 py-2 dark:bg-black md:sticky md:top-[8rem]">
         <input
           type="search"
           placeholder={t("searchPlaceholder")}
@@ -143,18 +143,18 @@ export default function ItemsBrowser() {
         </p>
       )}
 
-      <div className="mt-4 overflow-x-auto rounded-xl border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-950">
-        <table className="w-full text-left text-sm">
+      <div className="mt-4 overflow-x-auto rounded-xl border border-zinc-200 bg-white lg:overflow-visible dark:border-zinc-800 dark:bg-zinc-950">
+        <table className="w-full text-left text-sm lg:rounded-lg">
           <thead className="border-b border-zinc-200 text-xs uppercase tracking-wide text-zinc-500 dark:border-zinc-800 dark:text-zinc-400">
             <tr>
-              <th className="px-4 py-3">{t("nameZh")}</th>
-              <th className="px-4 py-3">{t("nameEn")}</th>
-              <th className="px-4 py-3">{t("category")}</th>
-              <th className="px-4 py-3">{t("subcategory")}</th>
-              <th className="px-4 py-3">{t("baseUnit")}</th>
-              <th className="px-4 py-3">{t("aliases")}</th>
-              <th className="px-4 py-3">{t("status")}</th>
-              <th className="px-4 py-3">{tc("actions")}</th>
+              <th className="bg-white px-4 py-3 lg:sticky lg:top-[11.5rem] z-10 dark:bg-zinc-950">{t("nameZh")}</th>
+              <th className="bg-white px-4 py-3 lg:sticky lg:top-[11.5rem] z-10 dark:bg-zinc-950">{t("nameEn")}</th>
+              <th className="bg-white px-4 py-3 lg:sticky lg:top-[11.5rem] z-10 dark:bg-zinc-950">{t("category")}</th>
+              <th className="bg-white px-4 py-3 lg:sticky lg:top-[11.5rem] z-10 dark:bg-zinc-950">{t("subcategory")}</th>
+              <th className="bg-white px-4 py-3 lg:sticky lg:top-[11.5rem] z-10 dark:bg-zinc-950">{t("baseUnit")}</th>
+              <th className="bg-white px-4 py-3 lg:sticky lg:top-[11.5rem] z-10 dark:bg-zinc-950">{t("aliases")}</th>
+              <th className="bg-white px-4 py-3 lg:sticky lg:top-[11.5rem] z-10 dark:bg-zinc-950">{t("status")}</th>
+              <th className="bg-white px-4 py-3 lg:sticky lg:top-[11.5rem] z-10 dark:bg-zinc-950">{tc("actions")}</th>
             </tr>
           </thead>
           <tbody>

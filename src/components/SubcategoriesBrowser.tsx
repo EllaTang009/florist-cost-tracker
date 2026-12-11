@@ -49,14 +49,14 @@ export default function SubcategoriesBrowser() {
 
   return (
     <div className="mt-6 grid gap-6 lg:grid-cols-[2fr_1fr]">
-      <div className="overflow-x-auto rounded-xl border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-950">
-        <table className="w-full text-left text-sm">
+      <div className="overflow-x-auto rounded-xl border border-zinc-200 bg-white lg:overflow-visible dark:border-zinc-800 dark:bg-zinc-950">
+        <table className="w-full text-left text-sm lg:rounded-lg">
           <thead className="border-b border-zinc-200 text-xs uppercase tracking-wide text-zinc-500 dark:border-zinc-800 dark:text-zinc-400">
             <tr>
-              <th className="px-4 py-3">{t("nameZh")}</th>
-              <th className="px-4 py-3">{t("nameEn")}</th>
-              <th className="px-4 py-3">{t("category")}</th>
-              <th className="px-4 py-3">{ti("category")}</th>
+              <th className="bg-white px-4 py-3 lg:sticky lg:top-[8rem] z-10 dark:bg-zinc-950">{t("nameZh")}</th>
+              <th className="bg-white px-4 py-3 lg:sticky lg:top-[8rem] z-10 dark:bg-zinc-950">{t("nameEn")}</th>
+              <th className="bg-white px-4 py-3 lg:sticky lg:top-[8rem] z-10 dark:bg-zinc-950">{t("category")}</th>
+              <th className="bg-white px-4 py-3 lg:sticky lg:top-[8rem] z-10 dark:bg-zinc-950">{ti("category")}</th>
             </tr>
           </thead>
           <tbody>

@@ -53,6 +53,7 @@ services:
       DATABASE_URL: postgresql://${POSTGRES_USER:-florist}:${POSTGRES_PASSWORD:-florist}@db:5432/${POSTGRES_DB:-florist}?schema=public
       UPLOAD_DIR: /app/uploads
       BASE_CURRENCY: ${BASE_CURRENCY:-USD}
+      SHOP_URL: ${SHOP_URL:-https://1stbouquet.com}
       AI_PROVIDER: ${AI_PROVIDER:-mock}
       AI_API_KEY: ${AI_API_KEY:-}
       AI_BASE_URL: ${AI_BASE_URL:-}
@@ -68,6 +69,27 @@ services:
       timeout: 5s
       retries: 12
       start_period: 30s
+
+  # One-off test runner (profile "test", so plain `docker compose up` ignores
+  # it): builds the builder stage (full source + dev node_modules) and runs
+  # the node test suite against a dedicated florist_test database that the
+  # suite creates and truncates itself. Usage:
+  #   docker compose run --build --rm test
+  test:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: builder
+    profiles: ["test"]
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      # the suite derives the florist_test database from this URL
+      DATABASE_URL: postgresql://${POSTGRES_USER:-florist}:${POSTGRES_PASSWORD:-florist}@db:5432/${POSTGRES_DB:-florist}?schema=public
+      BASE_CURRENCY: ${BASE_CURRENCY:-USD}
+      SHOP_URL: ${SHOP_URL:-https://1stbouquet.com}
+    command: ["npm", "test"]
 
 volumes:
   db_data:

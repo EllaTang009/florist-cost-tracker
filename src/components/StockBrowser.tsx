@@ -29,20 +29,22 @@ export default function StockBrowser({ baseCurrency }: { baseCurrency: string })
 
   return (
     <div className="mt-6">
-      <div className="flex gap-1 rounded-full border border-zinc-200 p-1 text-sm dark:border-zinc-800">
-        {tabs.map((x) => (
-          <button
-            key={x.key}
-            onClick={() => setTab(x.key)}
-            className={`rounded-full px-4 py-1.5 ${
-              tab === x.key
-                ? "bg-zinc-900 font-medium text-white dark:bg-zinc-100 dark:text-zinc-900"
-                : "text-zinc-600 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-800"
-            }`}
-          >
-            {x.text}
-          </button>
-        ))}
+      <div className="z-20 bg-zinc-50 py-2 dark:bg-black md:sticky md:top-[8rem]">
+        <div className="flex gap-1 rounded-full border border-zinc-200 p-1 text-sm dark:border-zinc-800">
+          {tabs.map((x) => (
+            <button
+              key={x.key}
+              onClick={() => setTab(x.key)}
+              className={`rounded-full px-4 py-1.5 ${
+                tab === x.key
+                  ? "bg-zinc-900 font-medium text-white dark:bg-zinc-100 dark:text-zinc-900"
+                  : "text-zinc-600 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-800"
+              }`}
+            >
+              {x.text}
+            </button>
+          ))}
+        </div>
       </div>
       {tab === "stock" && <StockTab baseCurrency={baseCurrency} />}
       {tab === "wastage" && <WastageTab baseCurrency={baseCurrency} />}
@@ -114,28 +116,30 @@ function StockTab({ baseCurrency }: { baseCurrency: string }) {
 
   return (
     <div className="mt-4 space-y-4">
-      <div className="flex flex-wrap items-center gap-3">
-        <select className={input} value={category} onChange={(e) => setCategory(e.target.value)}>
-          <option value="">{t("allCategories")}</option>
-          <option value="FLOWER">{t("catFlower")}</option>
-          <option value="SUPPLY">{t("catSupply")}</option>
-        </select>
-        <label className="flex items-center gap-2 text-sm text-zinc-700 dark:text-zinc-300">
-          <input type="checkbox" checked={problemsOnly} onChange={(e) => setProblemsOnly(e.target.checked)} />
-          {t("problemsOnly")}
-        </label>
+      <div className="z-20 bg-zinc-50 py-2 dark:bg-black md:sticky md:top-[11.5rem]">
+        <div className="flex flex-wrap items-center gap-3">
+          <select className={input} value={category} onChange={(e) => setCategory(e.target.value)}>
+            <option value="">{t("allCategories")}</option>
+            <option value="FLOWER">{t("catFlower")}</option>
+            <option value="SUPPLY">{t("catSupply")}</option>
+          </select>
+          <label className="flex items-center gap-2 text-sm text-zinc-700 dark:text-zinc-300">
+            <input type="checkbox" checked={problemsOnly} onChange={(e) => setProblemsOnly(e.target.checked)} />
+            {t("problemsOnly")}
+          </label>
+        </div>
       </div>
 
-      <div className="overflow-x-auto rounded-xl border border-zinc-200 dark:border-zinc-800">
+      <div className="overflow-x-auto rounded-xl border border-zinc-200 lg:overflow-visible dark:border-zinc-800">
         <table className="w-full text-sm">
           <thead className="bg-zinc-50 text-left text-xs uppercase tracking-wide text-zinc-500 dark:bg-zinc-900">
             <tr>
-              <th className="px-4 py-2">{t("colItem")}</th>
-              <th className="px-4 py-2">{t("colStock")}</th>
-              <th className="px-4 py-2">{t("colAvgCost")}</th>
-              <th className="px-4 py-2">{t("colValue")}</th>
-              <th className="px-4 py-2">{t("colThreshold")}</th>
-              <th className="px-4 py-2">{t("colLastTake")}</th>
+              <th className="bg-zinc-50 px-4 py-2 lg:sticky lg:top-[15rem] z-10 dark:bg-zinc-900">{t("colItem")}</th>
+              <th className="bg-zinc-50 px-4 py-2 lg:sticky lg:top-[15rem] z-10 dark:bg-zinc-900">{t("colStock")}</th>
+              <th className="bg-zinc-50 px-4 py-2 lg:sticky lg:top-[15rem] z-10 dark:bg-zinc-900">{t("colAvgCost")}</th>
+              <th className="bg-zinc-50 px-4 py-2 lg:sticky lg:top-[15rem] z-10 dark:bg-zinc-900">{t("colValue")}</th>
+              <th className="bg-zinc-50 px-4 py-2 lg:sticky lg:top-[15rem] z-10 dark:bg-zinc-900">{t("colThreshold")}</th>
+              <th className="bg-zinc-50 px-4 py-2 lg:sticky lg:top-[15rem] z-10 dark:bg-zinc-900">{t("colLastTake")}</th>
             </tr>
           </thead>
           <tbody>
@@ -292,16 +296,16 @@ function WastageTab({ baseCurrency }: { baseCurrency: string }) {
         </button>
       </form>
 
-      <div className="overflow-x-auto rounded-xl border border-zinc-200 dark:border-zinc-800">
+      <div className="overflow-x-auto rounded-xl border border-zinc-200 lg:overflow-visible dark:border-zinc-800">
         <table className="w-full text-sm">
           <thead className="bg-zinc-50 text-left text-xs uppercase tracking-wide text-zinc-500 dark:bg-zinc-900">
             <tr>
-              <th className="px-4 py-2">{t("date")}</th>
-              <th className="px-4 py-2">{t("colItem")}</th>
-              <th className="px-4 py-2">{t("quantity")}</th>
-              <th className="px-4 py-2">{t("colCost")}</th>
-              <th className="px-4 py-2">{t("reason")}</th>
-              <th className="px-4 py-2"></th>
+              <th className="bg-zinc-50 px-4 py-2 lg:sticky lg:top-[11.5rem] z-10 dark:bg-zinc-900">{t("date")}</th>
+              <th className="bg-zinc-50 px-4 py-2 lg:sticky lg:top-[11.5rem] z-10 dark:bg-zinc-900">{t("colItem")}</th>
+              <th className="bg-zinc-50 px-4 py-2 lg:sticky lg:top-[11.5rem] z-10 dark:bg-zinc-900">{t("quantity")}</th>
+              <th className="bg-zinc-50 px-4 py-2 lg:sticky lg:top-[11.5rem] z-10 dark:bg-zinc-900">{t("colCost")}</th>
+              <th className="bg-zinc-50 px-4 py-2 lg:sticky lg:top-[11.5rem] z-10 dark:bg-zinc-900">{t("reason")}</th>
+              <th className="bg-zinc-50 px-4 py-2 lg:sticky lg:top-[11.5rem] z-10 dark:bg-zinc-900"></th>
             </tr>
           </thead>
           <tbody>
@@ -492,22 +496,24 @@ function StocktakeTab({ baseCurrency }: { baseCurrency: string }) {
   return (
     <div className="mt-4 space-y-6">
       {!runner && (
-        <div className="flex flex-wrap items-center gap-3">
-          <select
-            className={input}
-            value={runnerCategoryFilter}
-            onChange={(e) => setRunnerCategoryFilter(e.target.value)}
-          >
-            <option value="">{t("allCategories")}</option>
-            <option value="FLOWER">{t("catFlower")}</option>
-            <option value="SUPPLY">{t("catSupply")}</option>
-          </select>
-          <button
-            onClick={startCount}
-            className="rounded-full bg-zinc-900 px-4 py-2 text-sm font-medium text-white hover:bg-zinc-700 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-300"
-          >
-            {t("startCount")}
-          </button>
+        <div className="z-20 bg-zinc-50 py-2 dark:bg-black md:sticky md:top-[11.5rem]">
+          <div className="flex flex-wrap items-center gap-3">
+            <select
+              className={input}
+              value={runnerCategoryFilter}
+              onChange={(e) => setRunnerCategoryFilter(e.target.value)}
+            >
+              <option value="">{t("allCategories")}</option>
+              <option value="FLOWER">{t("catFlower")}</option>
+              <option value="SUPPLY">{t("catSupply")}</option>
+            </select>
+            <button
+              onClick={startCount}
+              className="rounded-full bg-zinc-900 px-4 py-2 text-sm font-medium text-white hover:bg-zinc-700 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-300"
+            >
+              {t("startCount")}
+            </button>
+          </div>
         </div>
       )}
 
@@ -632,15 +638,15 @@ function StocktakeTab({ baseCurrency }: { baseCurrency: string }) {
 
       <div>
         <h2 className="text-base font-semibold text-zinc-900 dark:text-zinc-50">{t("historyTitle")}</h2>
-        <div className="mt-2 overflow-x-auto rounded-xl border border-zinc-200 dark:border-zinc-800">
+        <div className="mt-2 overflow-x-auto rounded-xl border border-zinc-200 lg:overflow-visible dark:border-zinc-800">
           <table className="w-full text-sm">
             <thead className="bg-zinc-50 text-left text-xs uppercase tracking-wide text-zinc-500 dark:bg-zinc-900">
               <tr>
-                <th className="px-4 py-2">{t("date")}</th>
-                <th className="px-4 py-2">{t("lines")}</th>
-                <th className="px-4 py-2">{t("colLoss")}</th>
-                <th className="px-4 py-2">{t("note")}</th>
-                <th className="px-4 py-2"></th>
+                <th className="bg-zinc-50 px-4 py-2 lg:sticky lg:top-[11.5rem] z-10 dark:bg-zinc-900">{t("date")}</th>
+                <th className="bg-zinc-50 px-4 py-2 lg:sticky lg:top-[11.5rem] z-10 dark:bg-zinc-900">{t("lines")}</th>
+                <th className="bg-zinc-50 px-4 py-2 lg:sticky lg:top-[11.5rem] z-10 dark:bg-zinc-900">{t("colLoss")}</th>
+                <th className="bg-zinc-50 px-4 py-2 lg:sticky lg:top-[11.5rem] z-10 dark:bg-zinc-900">{t("note")}</th>
+                <th className="bg-zinc-50 px-4 py-2 lg:sticky lg:top-[11.5rem] z-10 dark:bg-zinc-900"></th>
               </tr>
             </thead>
             <tbody>
