@@ -69,6 +69,7 @@ function StockTab({ baseCurrency }: { baseCurrency: string }) {
   const [loading, setLoading] = useState(true);
   const [reloadKey, setReloadKey] = useState(0);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [thresholdEdits, setThresholdEdits] = useState<Record<number, string>>({});
 
   useEffect(() => {
@@ -89,6 +90,8 @@ function StockTab({ baseCurrency }: { baseCurrency: string }) {
     const raw = thresholdEdits[row.itemId];
     if (raw === undefined) return;
     const value = raw === "" ? null : Number(raw);
+    setError(null);
+    setNotice(null);
     try {
       await apiFetch(`/api/items/${row.itemId}`, {
         method: "PATCH",
@@ -99,6 +102,7 @@ function StockTab({ baseCurrency }: { baseCurrency: string }) {
         delete next[row.itemId];
         return next;
       });
+      setNotice(t("thresholdSaved"));
       setReloadKey((k) => k + 1);
     } catch (err) {
       setError(errorMessage(te, (err as ApiClientError).code));
@@ -186,6 +190,7 @@ function StockTab({ baseCurrency }: { baseCurrency: string }) {
         </table>
       </div>
       {error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
+      {!error && notice && <p className="text-sm text-green-600 dark:text-green-400">{notice}</p>}
       {!loading && visible.length === 0 && <p className="text-sm text-zinc-400">{t("noRows")}</p>}
       <p className="text-xs text-zinc-400">{t("stockHint")}</p>
     </div>
@@ -211,6 +216,7 @@ function WastageTab({ baseCurrency }: { baseCurrency: string }) {
   const [loading, setLoading] = useState(true);
   const [reloadKey, setReloadKey] = useState(0);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -234,6 +240,7 @@ function WastageTab({ baseCurrency }: { baseCurrency: string }) {
   async function save(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
+    setNotice(null);
     setSaving(true);
     try {
       await apiFetch("/api/wastage", {
@@ -241,6 +248,7 @@ function WastageTab({ baseCurrency }: { baseCurrency: string }) {
         body: JSON.stringify({ wasteDate: date, itemId: Number(itemId), quantity: Number(quantity), reason: reason || null }),
       });
       setReason("");
+      setNotice(t("wastageSaved"));
       setReloadKey((k) => k + 1);
       setSaving(false);
     } catch (err) {
@@ -250,8 +258,11 @@ function WastageTab({ baseCurrency }: { baseCurrency: string }) {
   }
 
   async function remove(id: number) {
+    setError(null);
+    setNotice(null);
     try {
       await apiFetch(`/api/wastage/${id}`, { method: "DELETE" });
+      setNotice(t("wastageDeleted"));
       setReloadKey((k) => k + 1);
     } catch (err) {
       setError(errorMessage(te, (err as ApiClientError).code));
@@ -287,6 +298,7 @@ function WastageTab({ baseCurrency }: { baseCurrency: string }) {
           </div>
         </div>
         {error && <p className="mt-3 text-sm text-red-600 dark:text-red-400">{error}</p>}
+        {!error && notice && <p className="mt-3 text-sm text-green-600 dark:text-green-400">{notice}</p>}
         <button
           type="submit"
           disabled={saving || !itemId}
@@ -366,6 +378,7 @@ function StocktakeTab({ baseCurrency }: { baseCurrency: string }) {
   const [loading, setLoading] = useState(true);
   const [reloadKey, setReloadKey] = useState(0);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [items, setItems] = useState<ItemDTO[]>([]);
 
@@ -435,6 +448,7 @@ function StocktakeTab({ baseCurrency }: { baseCurrency: string }) {
         await apiFetch(`/api/stocktakes/${runner.id}`, { method: "PUT", body });
       }
       setRunner(null);
+      setNotice(t("draftSaved"));
       setReloadKey((k) => k + 1);
       setSaving(false);
     } catch (err) {
@@ -445,8 +459,10 @@ function StocktakeTab({ baseCurrency }: { baseCurrency: string }) {
 
   async function confirmTake(id: number) {
     setError(null);
+    setNotice(null);
     try {
       await apiFetch(`/api/stocktakes/${id}`, { method: "PUT", body: JSON.stringify({ confirm: true }) });
+      setNotice(t("takeConfirmed"));
       setReloadKey((k) => k + 1);
     } catch (err) {
       setError(errorMessage(te, (err as ApiClientError).code));
@@ -472,8 +488,10 @@ function StocktakeTab({ baseCurrency }: { baseCurrency: string }) {
 
   async function discard(id: number) {
     setError(null);
+    setNotice(null);
     try {
       await apiFetch(`/api/stocktakes/${id}`, { method: "DELETE" });
+      setNotice(t("takeDiscarded"));
       setReloadKey((k) => k + 1);
     } catch (err) {
       setError(errorMessage(te, (err as ApiClientError).code));
@@ -725,6 +743,7 @@ function StocktakeTab({ baseCurrency }: { baseCurrency: string }) {
       )}
 
       {error && !runner && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
+      {!error && !runner && notice && <p className="text-sm text-green-600 dark:text-green-400">{notice}</p>}
     </div>
   );
 }

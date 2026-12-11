@@ -23,19 +23,35 @@ export default function PurchasesBrowser({ baseCurrency }: { baseCurrency: strin
   const [month, setMonth] = useState("");
   const [supplierId, setSupplierId] = useState("");
   const [sort, setSort] = useState<SortKey>("orderDate");
-  const [feedback, setFeedback] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  // success message handed over from the detail page (?deleted=1), read once
+  // at mount and stripped from the URL so a refresh won't repeat it
+  const [deleted] = useState<boolean>(() => {
+    if (typeof window === "undefined") return false;
+    return new URLSearchParams(window.location.search).get("deleted") === "1";
+  });
 
   useEffect(() => {
     const params = new URLSearchParams();
     if (month) params.set("month", month);
     if (supplierId) params.set("supplierId", supplierId);
     apiFetch<{ orders: PurchaseOrderListDTO[] }>(`/api/purchase-orders?${params}`)
-      .then((data) => setOrders(data.orders))
-      .catch((err) =>
-        setFeedback(errorMessage(te, (err as ApiClientError).code))
-      )
+      .then((data) => {
+        setOrders(data.orders);
+        setError(null);
+      })
+      .catch((err) => setError(errorMessage(te, (err as ApiClientError).code)))
       .finally(() => setLoading(false));
   }, [month, supplierId, te]);
+
+  useEffect(() => {
+    if (!deleted) return;
+    const params = new URLSearchParams(window.location.search);
+    params.delete("deleted");
+    const qs = params.toString();
+    window.history.replaceState(null, "", qs ? `?${qs}` : window.location.pathname);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- run once on mount
+  }, []);
 
   useEffect(() => {
     apiFetch<{ suppliers: SupplierDTO[] }>("/api/suppliers")
@@ -104,9 +120,14 @@ export default function PurchasesBrowser({ baseCurrency }: { baseCurrency: strin
         </div>
       </div>
 
-      {feedback && (
+      {error && (
         <p className="mt-4 rounded-lg border border-red-300 bg-red-50 px-4 py-2 text-sm text-red-700 dark:border-red-900 dark:bg-red-950 dark:text-red-300">
-          {feedback}
+          {error}
+        </p>
+      )}
+      {!error && deleted && (
+        <p className="mt-4 rounded-lg border border-green-300 bg-green-50 px-4 py-2 text-sm text-green-700 dark:border-green-900 dark:bg-green-950 dark:text-green-300">
+          {t("deleted")}
         </p>
       )}
 

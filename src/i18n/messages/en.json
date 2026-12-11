@@ -150,7 +150,9 @@
     "aliasRemoved": "Alias removed.",
     "manageSubcategories": "Manage subcategories",
     "lowStockThreshold": "Low-stock threshold",
-    "lowStockThresholdHint": "Warn on the stock page when stock falls to this level (base units). Leave empty to disable."
+    "lowStockThresholdHint": "Warn on the stock page when stock falls to this level (base units). Leave empty to disable.",
+    "itemSaved": "Item saved.",
+    "itemCreated": "Item created."
   },
   "units": {
     "STEM": "stem",
@@ -165,8 +167,9 @@
   },
   "errors": {
     "UNKNOWN": "Something went wrong. Please try again.",
-    "VALIDATION": "Please check the highlighted fields.",
+    "VALIDATION": "Some values are missing or invalid — please review the form and try again.",
     "NOT_FOUND": "This entry no longer exists.",
+    "REFERENCED": "This entry is already used by other records and cannot be deleted. Deactivate it instead.",
     "NAME_REQUIRED": "Name (Chinese) is required.",
     "ITEM_NAME_REQUIRED": "Please provide at least one name (Chinese or English).",
     "ALIAS_TAKEN": "Alias “{alias}” already belongs to another item.",
@@ -321,6 +324,7 @@
     "previewNote": "The preview updates as you type; exact amounts are recalculated on the server when you save.",
     "saved": "Purchase order saved.",
     "updated": "Purchase order updated.",
+    "created": "Purchase order created.",
     "deleted": "Purchase order deleted.",
     "deleteTitle": "Delete this purchase order?",
     "deleteBody": "This permanently removes the order and its {count, plural, =1 {line} other {# lines}}. Past cost reports will change. Consider keeping it if you are unsure.",
@@ -448,7 +452,9 @@
     "catalogHint": "Pick the products you want to track. Tracked products are updated automatically on every sync.",
     "catalogEmpty": "The website has no products.",
     "catalogLoading": "Loading the website catalog…",
-    "noProducts": "No products yet — create your first one or sync from the website."
+    "noProducts": "No products yet — create your first one or sync from the website.",
+    "productArchived": "Product archived — hidden from new sales, kept in history.",
+    "productRestored": "Product restored."
   },
   "sales": {
     "title": "Sales",
@@ -464,6 +470,7 @@
     "negativeStock": "Stock is now negative: {name} ({stock} left) — was a purchase missed?",
     "saveSale": "Save sale",
     "saved": "Sale saved — stock updated.",
+    "deletedSale": "Sale deleted — stock updated.",
     "historyTitle": "Recent sales",
     "searchHistory": "Search sales…",
     "noResults": "No sales match your search.",
@@ -511,6 +518,12 @@
     "colLoss": "Loss",
     "view": "View",
     "noTakes": "No stocktakes yet.",
+    "thresholdSaved": "Low-stock threshold saved.",
+    "wastageSaved": "Wastage recorded.",
+    "wastageDeleted": "Wastage entry deleted.",
+    "draftSaved": "Draft saved.",
+    "takeConfirmed": "Stocktake confirmed — book stock updated.",
+    "takeDiscarded": "Draft discarded.",
     "takeTitle": "Stocktake {date}",
     "photo": "Photo",
     "note": "Note"

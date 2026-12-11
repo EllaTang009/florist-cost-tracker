@@ -13,6 +13,18 @@ export const unitSchema = z.enum([
   "PIECE",
 ]);
 
+// A real calendar date, not just \d{4}-\d{2}-\d{2}: "2030-13-45" must be
+// rejected (the regex alone lets it through and the database write would
+// blow up as an unhandled 500).
+export const dateOnlySchema = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, "YYYY-MM-DD")
+  .refine((s) => {
+    const [y, m, d] = s.split("-").map(Number);
+    const date = new Date(Date.UTC(y, m - 1, d));
+    return date.getUTCFullYear() === y && date.getUTCMonth() === m - 1 && date.getUTCDate() === d;
+  }, "not a real calendar date");
+
 export const categorySchema = z.enum(["FLOWER", "SUPPLY"]);
 
 export const currencySchema = z.enum(["USD", "CNY"]);
@@ -149,7 +161,7 @@ export const purchaseOrderInputSchema = z
     // supplier's invoice/receipt number, for duplicate detection
     invoiceNumber: z.string().trim().max(64).nullable().optional(),
     // date-only string; stored as UTC-noon @db.Date
-    orderDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "YYYY-MM-DD"),
+    orderDate: dateOnlySchema,
     source: z.enum(["MANUAL", "IMPORT", "AI"]).default("MANUAL"),
     currency: currencySchema,
     exchangeRateToBase: z.coerce.number().positive(),
@@ -157,11 +169,7 @@ export const purchaseOrderInputSchema = z
     // publication date), manual = owner override, seed = demo data.
     // Omitted on edit = keep what the order already has.
     rateSource: z.enum(["auto", "manual", "seed"]).nullable().optional(),
-    rateDate: z
-      .string()
-      .regex(/^\d{4}-\d{2}-\d{2}$/, "YYYY-MM-DD")
-      .nullable()
-      .optional(),
+    rateDate: dateOnlySchema.nullable().optional(),
     deliveryFee: z.coerce.number().nonnegative().default(0),
     otherFee: z.coerce.number().nonnegative().default(0),
     feesNote: z.string().trim().nullable().optional(),
@@ -226,7 +234,7 @@ export const saleLineInputSchema = z.object({
 });
 
 export const saleInputSchema = z.object({
-  saleDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "YYYY-MM-DD"),
+  saleDate: dateOnlySchema,
   productId: z.coerce.number().int().positive(),
   // which size was sold (recipe + price live on the variant)
   productVariantId: z.coerce.number().int().positive(),
@@ -238,7 +246,7 @@ export const saleInputSchema = z.object({
 });
 
 export const wastageInputSchema = z.object({
-  wasteDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "YYYY-MM-DD"),
+  wasteDate: dateOnlySchema,
   itemId: z.coerce.number().int().positive(),
   quantity: z.coerce.number().positive(),
   reason: z.string().trim().nullable().optional(),
@@ -250,7 +258,7 @@ export const stocktakeLineInputSchema = z.object({
 });
 
 export const stocktakeCreateSchema = z.object({
-  takeDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "YYYY-MM-DD"),
+  takeDate: dateOnlySchema,
   note: z.string().trim().nullable().optional(),
   photoIds: z.array(z.coerce.number().int().positive()).optional(),
   lines: z.array(stocktakeLineInputSchema).min(1),

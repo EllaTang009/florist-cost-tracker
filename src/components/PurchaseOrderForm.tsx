@@ -308,7 +308,7 @@ export default function PurchaseOrderForm({
             method: "POST",
             body: JSON.stringify(payload),
           });
-      router.push(`/purchases/${res.order.id}`);
+      router.push(orderId ? `/purchases/${res.order.id}?saved=1` : `/purchases/${res.order.id}?saved=created`);
     } catch (err) {
       setError(errorMessage(te, (err as ApiClientError).code, (err as ApiClientError).params));
       setSaving(false);

@@ -36,6 +36,7 @@ export default function SalesBrowser({ baseCurrency }: { baseCurrency: string })
   const [reloadKey, setReloadKey] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
+  const [deletedMsg, setDeletedMsg] = useState<string | null>(null);
 
   // record-sale form
   const [date, setDate] = useState(todayStr());
@@ -165,6 +166,7 @@ export default function SalesBrowser({ baseCurrency }: { baseCurrency: string })
     setError(null);
     try {
       await apiFetch(`/api/sales/${id}`, { method: "DELETE" });
+      setDeletedMsg(t("deletedSale"));
       setReloadKey((k) => k + 1);
     } catch (err) {
       setError(errorMessage(te, (err as ApiClientError).code));
@@ -285,6 +287,7 @@ export default function SalesBrowser({ baseCurrency }: { baseCurrency: string })
       </form>
 
       <div>
+        {deletedMsg && <p className="text-sm text-green-600 dark:text-green-400">{deletedMsg}</p>}
         <div className="z-20 bg-zinc-50 py-2 dark:bg-black md:sticky md:top-[8rem]">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h2 className="text-base font-semibold text-zinc-900 dark:text-zinc-50">{t("historyTitle")}</h2>

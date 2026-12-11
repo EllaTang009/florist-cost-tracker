@@ -259,11 +259,13 @@ function ItemsTab({
 }) {
   const t = useTranslations("reports");
   const tu = useTranslations("units");
+  const tc = useTranslations("common");
   const [rows, setRows] = useState<ByItemRow[] | null>(null);
   const [error, setError] = useApiError();
   const [category, setCategory] = useState("");
   const [subcategoryId, setSubcategoryId] = useState("");
   const [sort, setSort] = useState<{ key: SortKey; desc: boolean }>({ key: "spend", desc: true });
+  const loading = rows === null;
 
   useEffect(() => {
     const params = new URLSearchParams({ from, to });
@@ -341,6 +343,7 @@ function ItemsTab({
       </div>
 
       {error && <p className="mt-4 text-sm text-red-600 dark:text-red-400">{error}</p>}
+      {!error && loading && <p className="mt-4 text-sm text-zinc-400">{tc("loading")}</p>}
       <TableShell title={`${t("tabItems")} · ${monthLabel(from)} – ${monthLabel(to)}`}>
         <table className="w-full text-left text-sm">
           <thead className="border-b border-zinc-200 text-xs text-zinc-500 dark:border-zinc-800">
@@ -398,8 +401,10 @@ function CategoriesTab({
   locale: string;
 }) {
   const t = useTranslations("reports");
+  const tc = useTranslations("common");
   const [report, setReport] = useState<ByCategoryReport | null>(null);
   const [error, setError] = useApiError();
+  const loading = report === null;
 
   useEffect(() => {
     apiFetch<{ report: ByCategoryReport }>(`/api/reports/by-category?from=${from}&to=${to}`)
@@ -414,6 +419,7 @@ function CategoriesTab({
   return (
     <div>
       {error && <p className="mt-4 text-sm text-red-600 dark:text-red-400">{error}</p>}
+      {!error && loading && <p className="mt-4 text-sm text-zinc-400">{tc("loading")}</p>}
       {report && (
         <>
           <div className="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -463,7 +469,9 @@ function SuppliersTab({
   locale: string;
 }) {
   const t = useTranslations("reports");
+  const tc = useTranslations("common");
   const [rows, setRows] = useState<BySupplierRow[] | null>(null);
+  const loading = rows === null;
   const [error, setError] = useApiError();
 
   useEffect(() => {
@@ -479,6 +487,7 @@ function SuppliersTab({
   return (
     <div>
       {error && <p className="mt-4 text-sm text-red-600 dark:text-red-400">{error}</p>}
+      {!error && loading && <p className="mt-4 text-sm text-zinc-400">{tc("loading")}</p>}
       <TableShell title={`${t("tabSuppliers")} · ${monthLabel(from)} – ${monthLabel(to)}`}>
         <table className="w-full text-left text-sm">
           <thead className="border-b border-zinc-200 text-xs uppercase tracking-wide text-zinc-500 dark:border-zinc-800">
@@ -530,7 +539,9 @@ function ProductsTab({
   locale: string;
 }) {
   const t = useTranslations("reports");
+  const tc = useTranslations("common");
   const [rows, setRows] = useState<ByProductRow[] | null>(null);
+  const loading = rows === null;
   const [error, setError] = useApiError();
 
   useEffect(() => {
@@ -552,6 +563,7 @@ function ProductsTab({
   return (
     <div>
       {error && <p className="mt-4 text-sm text-red-600 dark:text-red-400">{error}</p>}
+      {!error && loading && <p className="mt-4 text-sm text-zinc-400">{tc("loading")}</p>}
       {best && worst && (
         <div className="mt-4 grid grid-cols-2 gap-3">
           <Card label={t("bestMargin")} value={`${displayName(locale, best)} · ${(best.marginPct ?? 0).toFixed(1)}%`} />
@@ -595,9 +607,11 @@ function ProductsTab({
 
 function TrendTab({ to, money, monthLabel }: { to: string; money: Money; monthLabel: MonthLabel }) {
   const t = useTranslations("reports");
+  const tc = useTranslations("common");
   const [months, setMonths] = useState<6 | 12>(12);
   const [rows, setRows] = useState<TrendRow[] | null>(null);
   const [error, setError] = useApiError();
+  const loading = rows === null;
 
   useEffect(() => {
     apiFetch<{ rows: TrendRow[] }>(`/api/reports/trend?months=${months}&endMonth=${to}`)
@@ -612,6 +626,7 @@ function TrendTab({ to, money, monthLabel }: { to: string; money: Money; monthLa
   return (
     <div>
       {error && <p className="mt-4 text-sm text-red-600 dark:text-red-400">{error}</p>}
+      {!error && loading && <p className="mt-4 text-sm text-zinc-400">{tc("loading")}</p>}
       <div className="mt-4 flex gap-2">
         {([6, 12] as const).map((n) => (
           <button
@@ -685,11 +700,13 @@ function TrendTab({ to, money, monthLabel }: { to: string; money: Money; monthLa
 function HistoryTab({ to, money, monthLabel, locale }: { to: string; money: Money; monthLabel: MonthLabel; locale: string }) {
   const t = useTranslations("reports");
   const tu = useTranslations("units");
+  const tc = useTranslations("common");
   const [items, setItems] = useState<ItemDTO[]>([]);
   const [itemId, setItemId] = useState("");
   const [months, setMonths] = useState<6 | 12>(12);
   const [report, setReport] = useState<ItemHistoryReport | null>(null);
   const [error, setError] = useApiError();
+  const loading = itemId !== "" && report === null;
 
   useEffect(() => {
     apiFetch<{ items: ItemDTO[] }>("/api/items")
@@ -748,6 +765,7 @@ function HistoryTab({ to, money, monthLabel, locale }: { to: string; money: Mone
       </div>
 
       {error && <p className="mt-4 text-sm text-red-600 dark:text-red-400">{error}</p>}
+      {!error && loading && <p className="mt-4 text-sm text-zinc-400">{tc("loading")}</p>}
 
       {report && report.months.length > 0 && (
         <>

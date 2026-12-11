@@ -386,7 +386,7 @@ export default function ReceiptReview({
           receiptFileIds: draft.fileIds,
         }),
       });
-      router.push(`/purchases/${res.order.id}`);
+      router.push(`/purchases/${res.order.id}?saved=created`);
     } catch (err) {
       setError(errorMessage(te, (err as ApiClientError).code, (err as ApiClientError).params));
       setSaving(false);

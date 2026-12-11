@@ -150,7 +150,9 @@
     "aliasRemoved": "别名已删除。",
     "manageSubcategories": "管理子分类",
     "lowStockThreshold": "低库存提醒线",
-    "lowStockThresholdHint": "库存降到该数量（按基本单位）时在库存页提醒；留空表示不提醒。"
+    "lowStockThresholdHint": "库存降到该数量（按基本单位）时在库存页提醒；留空表示不提醒。",
+    "itemSaved": "商品已保存。",
+    "itemCreated": "商品已创建。"
   },
   "units": {
     "STEM": "支",
@@ -165,8 +167,9 @@
   },
   "errors": {
     "UNKNOWN": "出错了，请重试。",
-    "VALIDATION": "请检查标红的字段。",
+    "VALIDATION": "部分内容缺失或无效——请检查表单后再试。",
     "NOT_FOUND": "该记录已不存在。",
+    "REFERENCED": "该记录已被其他记录使用，无法删除。可以改为停用。",
     "NAME_REQUIRED": "请填写名称（中文）。",
     "ITEM_NAME_REQUIRED": "请至少填写一个名称（中文或英文）。",
     "ALIAS_TAKEN": "别名「{alias}」已属于其他商品。",
@@ -321,6 +324,7 @@
     "previewNote": "预览随输入实时更新；保存时服务器会重新精确计算。",
     "saved": "采购单已保存。",
     "updated": "采购单已更新。",
+    "created": "采购单已创建。",
     "deleted": "采购单已删除。",
     "deleteTitle": "确定删除这张采购单？",
     "deleteBody": "将永久删除该采购单及其 {count, plural, other {# 行}}商品明细，历史成本报表会随之变化。不确定时建议保留。",
@@ -448,7 +452,9 @@
     "catalogHint": "勾选要跟踪的商品；已跟踪的商品每次同步会自动更新。",
     "catalogEmpty": "网站上还没有商品。",
     "catalogLoading": "正在读取网站商品目录…",
-    "noProducts": "还没有成品——先新增一个，或从网站同步。"
+    "noProducts": "还没有成品——先新增一个，或从网站同步。",
+    "productArchived": "成品已归档——新销售中不再显示，历史记录保留。",
+    "productRestored": "成品已恢复。"
   },
   "sales": {
     "title": "销售",
@@ -464,6 +470,7 @@
     "negativeStock": "售出后库存为负：{name}（剩 {stock}）——是不是漏记了采购？",
     "saveSale": "保存销售",
     "saved": "销售已保存，库存已更新。",
+    "deletedSale": "销售已删除，库存已更新。",
     "historyTitle": "近期销售",
     "searchHistory": "搜索销售记录…",
     "noResults": "没有符合条件的销售记录。",
@@ -511,6 +518,12 @@
     "colLoss": "盘亏金额",
     "view": "查看",
     "noTakes": "还没有盘点记录。",
+    "thresholdSaved": "低库存提醒线已保存。",
+    "wastageSaved": "报损已登记。",
+    "wastageDeleted": "报损记录已删除。",
+    "draftSaved": "草稿已保存。",
+    "takeConfirmed": "盘点已确认，账面库存已更新。",
+    "takeDiscarded": "草稿已丢弃。",
     "takeTitle": "盘点 {date}",
     "photo": "照片",
     "note": "备注"

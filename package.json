@@ -10,7 +10,7 @@
     "db:migrate": "prisma migrate deploy",
     "db:seed": "prisma db seed",
     "docker:seed": "docker compose run --rm migrate npm run db:seed",
-    "test": "node tests/ensure-test-db.mjs && node --test"
+    "test": "node tests/ensure-test-db.mjs && node --test --disable-warning=MODULE_TYPELESS_PACKAGE_JSON"
   },
   "prisma": {
     "seed": "node prisma/seed.mjs"

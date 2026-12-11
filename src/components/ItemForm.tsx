@@ -111,7 +111,7 @@ export default function ItemForm({ itemId }: { itemId?: number }) {
       } else {
         await apiFetch("/api/items", { method: "POST", body });
       }
-      router.push("/items");
+      router.push(itemId ? "/items?saved=1" : "/items?saved=created");
     } catch (err) {
       const apiErr = err as ApiClientError;
       if (apiErr.code === "ALIAS_TAKEN") {

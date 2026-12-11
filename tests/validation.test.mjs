@@ -8,6 +8,9 @@ import {
   newSupplierInputSchema,
   supplierCreateSchema,
   purchaseOrderInputSchema,
+  saleInputSchema,
+  wastageInputSchema,
+  stocktakeCreateSchema,
 } from "../src/lib/validation.ts";
 
 const OK_ITEM = {
@@ -123,6 +126,70 @@ test("order: whole factor 20 passes; METER-based new item keeps decimals", () =>
   meter.lines[0].newItem = { nameEn: "Satin Ribbon", category: "SUPPLY", baseUnit: "METER" };
   meter.lines[0].conversionFactor = 22.86;
   assert.equal(purchaseOrderInputSchema.safeParse(meter).success, true);
+});
+
+// F-13: the \d{4}-\d{2}-\d{2} shape alone lets impossible dates through
+// ("2030-13-45" would crash the database write with a 500).
+test("order: impossible calendar dates are rejected", () => {
+  for (const bad of ["2030-13-45", "2026-02-30", "2026-00-10", "2026-12-00", "not-a-date"]) {
+    const r = purchaseOrderInputSchema.safeParse({ ...orderPayload({}), orderDate: bad });
+    assert.equal(r.success, false, `orderDate ${bad} should be rejected`);
+  }
+  const withRate = orderPayload({});
+  withRate.rateDate = "2030-13-01";
+  assert.equal(purchaseOrderInputSchema.safeParse(withRate).success, false);
+});
+
+test("order: real calendar dates still pass", () => {
+  const leap = orderPayload({});
+  leap.orderDate = "2028-02-29"; // 2028 is a leap year
+  assert.equal(purchaseOrderInputSchema.safeParse(leap).success, true);
+  const nonLeap = orderPayload({});
+  nonLeap.orderDate = "2026-02-29"; // 2026 is not — must be rejected
+  assert.equal(purchaseOrderInputSchema.safeParse(nonLeap).success, false);
+});
+
+test("sale: impossible dates and non-positive quantities are rejected", () => {
+  const okSale = {
+    saleDate: "2026-12-09",
+    productId: 1,
+    productVariantId: 1,
+    quantity: 2,
+  };
+  assert.equal(saleInputSchema.safeParse(okSale).success, true);
+  assert.equal(saleInputSchema.safeParse({ ...okSale, saleDate: "2026-13-01" }).success, false);
+  assert.equal(saleInputSchema.safeParse({ ...okSale, quantity: 0 }).success, false);
+  assert.equal(saleInputSchema.safeParse({ ...okSale, quantity: -1 }).success, false);
+  assert.equal(
+    saleInputSchema.safeParse({ ...okSale, lines: [{ itemId: 1, quantity: 0 }] }).success,
+    false
+  );
+});
+
+test("wastage/stocktake: impossible dates and non-positive counts are rejected", () => {
+  assert.equal(
+    wastageInputSchema.safeParse({ wasteDate: "2026-02-30", itemId: 1, quantity: 1 }).success,
+    false
+  );
+  assert.equal(
+    wastageInputSchema.safeParse({ wasteDate: "2026-12-09", itemId: 1, quantity: -2 }).success,
+    false
+  );
+  assert.equal(
+    stocktakeCreateSchema.safeParse({
+      takeDate: "2026-12-09",
+      lines: [{ itemId: 1, countedQty: -1 }],
+    }).success,
+    false
+  );
+  // counting 0 is legitimate (nothing left on the shelf)
+  assert.equal(
+    stocktakeCreateSchema.safeParse({
+      takeDate: "2026-12-09",
+      lines: [{ itemId: 1, countedQty: 0 }],
+    }).success,
+    true
+  );
 });
 
 test("supplier: one name (Chinese or English) is enough", () => {

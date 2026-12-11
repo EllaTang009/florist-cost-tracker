@@ -1,231 +1,268 @@
 # Florist Cost Tracker
 
-Track flower and supply purchases for a flower shop: multiple suppliers, unit
-conversion (bunches → stems), bilingual UI (English / 简体中文), and monthly
-cost reports.
+A bilingual (English / 简体中文) web app that answers the question a small
+flower shop owner asks every day: **"Am I actually making money on each
+bouquet?"**
 
-Stack: Next.js (App Router) + TypeScript + Tailwind CSS · PostgreSQL via
-Prisma · Docker Compose.
+## The problem it solves
 
-## Quick start (Docker)
+A retail florist buys flowers and supplies from several suppliers — some
+invoiced in USD, some in CNY, flowers sold by the bunch but costed by the
+stem, supplies by sheet, roll or meter. Receipts are paper photos or Taobao
+screenshots. Spreadsheets lose track of unit conversions, exchange rates and
+what a bouquet actually consumes.
 
-Requires [Docker Desktop](https://www.docker.com/products/docker-desktop/).
+This app turns that chaos into numbers:
+
+- **Purchases** — photograph a receipt, AI drafts the order (items, units,
+  conversion factors, prices), the owner reviews and confirms. Manual entry
+  and editing work too. Every amount is recalculated server-side with
+  decimal-exact math and stored in the original currency **and** the base
+  currency (USD).
+- **Unit conversion with memory** — "one bunch = 20 stems" is remembered per
+  supplier + item + unit and pre-filled on the next order.
+- **Products & recipes** — what a Small bouquet consumes (e.g. 9 × rose,
+  3 × eucalyptus, 1 × wrapping sheet), synced from the shop's own website
+  (Shopify `products.json`, no API key) or created by hand. Each size has
+  its own recipe and price. An **AI recipe draft** pre-fills recipes from
+  the product photo — always reviewed before saving.
+- **Cost & margin** — weighted-average unit cost per item (with provenance:
+  which purchases, which supplier, when), live recipe cost per size, margin
+  per sale, monthly cost reports by item / category / supplier / product.
+- **Sales & stock** — recording a sale consumes the recipe lines and
+  snapshots the cost of goods; book stock = purchased − sold − wasted ±
+  stocktake adjustments. Wastage and stocktakes are first-class.
+
+### Target user
+
+The owner of a one-person retail flower shop (the project's real user:
+a California florist who buys at Chinese-language wholesale markets and
+sells on a Shopify website). Everything is usable in 简体中文 or English —
+the bilingual UI is a hard requirement, enforced by a test.
+
+### Use cases (typical week)
+
+1. **After the flower market run**: photograph the paper receipt
+   (`/purchases/scan`), review the AI draft, confirm. Stock and unit costs
+   update immediately.
+2. **A CNY order arrives** (Taobao): same flow — the order is stored in CNY
+   and USD at the month's reference rate (or a manual rate).
+3. **A bouquet is sold**: record the sale in one form (size pre-fills the
+   recipe); the app computes COGS from the snapshot and updates stock.
+4. **Monday morning**: check the dashboard and monthly reports — spend by
+   category, margin by product, low/negative stock flagged.
+5. **Quarterly stocktake**: count shelves, confirm, and the book stock is
+   corrected with a loss report.
+
+## Tech stack
+
+- **Next.js 16 (App Router) + React 19 + TypeScript** — UI, server routes
+  (`src/app/api/**`), business logic (`src/lib/**` services)
+- **Tailwind CSS 4** — styling (including the sticky-header layout)
+- **PostgreSQL 16 via Prisma 6** — decimal-exact money, `@db.Date` columns
+- **next-intl** — bilingual UI (en / zh-CN)
+- **AI integration** — `ReceiptExtractor` and `RecipeSuggester` interfaces
+  with two implementations each: `mock` (built-in demo, no API key) and
+  `openai-compatible` (any OpenAI-compatible vision endpoint)
+- **Docker Compose** — one command runs database + migrations + app;
+  a `test` profile runs the test suite in a container
+- **Tests** — Node's built-in test runner (`node --test`), 99 tests:
+  pure unit tests + database-backed suites against a dedicated
+  `florist_test` database
+
+**Requirement: [Docker Desktop](https://www.docker.com/products/docker-desktop/)**
+(the database runs only in Docker; the app itself can run inside Docker or
+on the host for development).
+
+## Environment variables
+
+Copy `.env.example` to `.env` — **the defaults are safe and complete**; the
+app runs fully in demo mode without any API key.
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB` | `florist` / `florist` / `florist` | Database credentials for the Docker `db` service (demo-grade — not secrets; change for a real deployment) |
+| `POSTGRES_PORT` | `5432` | Host port for the dev database (local-dev workflow) |
+| `APP_PORT` | `3000` | Host port for the app (change if 3000 is taken) |
+| `DATABASE_URL` | `postgresql://florist:florist@localhost:5432/florist…` | Prisma connection for host-side commands (`npm run dev`). Inside Docker, compose overrides this to point at the `db` service |
+| `BASE_CURRENCY` | `USD` | The shop's home currency; orders are also stored converted into it |
+| `UPLOAD_DIR` | `./uploads` | Where receipt photos are stored outside Docker (a named volume inside Docker) |
+| `AI_PROVIDER` | `mock` | `mock` = built-in demo extractor/suggester; `openai-compatible` = real vision API |
+| `AI_API_KEY` | *(empty)* | API key for the real provider. **Empty = demo mode — the app is fully usable without it** |
+| `AI_BASE_URL` | *(empty)* | e.g. `https://api.openai.com/v1` (or any OpenAI-compatible endpoint) |
+| `AI_MODEL` | `gpt-4o` | Any vision-capable chat model |
+| `SHOP_URL` | `https://1stbouquet.com` | The shop's website — server-side catalog sync of its public `products.json` |
+| `TEST_DATABASE_URL` | *(derived)* | Optional override for the test database URL (defaults to `…/florist_test` on the same server) |
+
+Demo mode in one sentence: with `AI_PROVIDER=mock` (the default, also forced
+whenever `AI_API_KEY` is empty) receipt scanning offers built-in demo
+scenarios and the AI recipe draft returns a demo draft — no external
+service, no network, no key needed.
+
+## From zero to running (fresh clone)
+
+> Two equivalent paths: **Docker-only** (recommended — everything in
+> containers) or **hybrid** (Docker database + host `npm run dev`).
+> Windows PowerShell and macOS/Linux commands are both shown where they
+> differ.
+
+### 0. Prerequisites
+
+- [Docker Desktop](https://www.docker.com/products/docker-desktop/) running
+- Only for the hybrid path: Node.js 20+ and npm
+
+### 1. Get the code and create `.env`
 
 ```powershell
-Copy-Item .env.example .env   # one-time, sensible defaults included
+git clone <your-repo-url>
+cd florist-cost-tracker
+Copy-Item .env.example .env
+```
+
+```bash
+# macOS / Linux
+git clone <your-repo-url>
+cd florist-cost-tracker
+cp .env.example .env
+```
+
+No edits needed — the defaults give you a database, migrations, seed and
+demo-mode AI.
+
+### 2a. Docker-only path
+
+```powershell
 docker compose up --build
 ```
 
-- App: http://localhost:3000
+```bash
+# macOS / Linux — identical
+docker compose up --build
+```
+
+What happens on first start:
+
+1. images build (app + one-off `migrate` service),
+2. `migrate-1` applies every Prisma migration and **exits (0)** — that
+   container showing "Exited" is expected, it is a one-off job,
+3. `app-1` becomes healthy at **http://localhost:3000**.
+
+Check it:
+
+- App: http://localhost:3000 (switch languages in the header)
 - Health: http://localhost:3000/api/health → `{"status":"ok","database":"up"}`
-- The `migrate-1` container shows `Exited (0)` — that is expected: it is the
-  one-off migration step and exits successfully after applying migrations.
-- Stop: `docker compose down` (data in the `db_data` and `uploads` volumes
-  survives down/up; `docker compose down -v` would delete it)
 
-### Database commands
+The database starts **empty by design** — the seed is a deliberate step:
 
-Migrations run automatically in the one-off `migrate` service whenever the
-stack starts with a rebuilt image.
+### 3. Seed demo data (one-off, Docker)
 
 ```powershell
-# Seed the database with demo data (one-off container with full node_modules)
 npm run docker:seed
-# ...which is shorthand for:
-docker compose run --rm migrate npm run db:seed
-
-# Apply migrations manually (optional, normally automatic)
-docker compose run --rm migrate
 ```
 
-### Rebuild from scratch
-
-```powershell
-docker compose build --no-cache
-docker compose up
+```bash
+# macOS / Linux — identical
+npm run docker:seed
 ```
 
-## Local development (without Docker for the app)
+(Shorthand for `docker compose run --rm migrate npm run db:seed`. The seed
+never calls the website or any AI service — demo products, suppliers,
+purchases and sales are created locally.)
+
+Refresh http://localhost:3000 — the dashboard now has numbers, and the
+whole demo walkthrough below works.
+
+### Data persists
+
+`docker compose down` keeps the data (named volumes `db_data` and
+`uploads`); `docker compose up` brings it back. **`docker compose down -v`
+deletes it** — only use `-v` when you mean it. To verify persistence:
+create a purchase, `docker compose down`, `docker compose up`, and the
+purchase is still there.
+
+### 2b. Hybrid path (dev with hot reload)
 
 ```powershell
-docker compose up -d db        # database only
+docker compose up -d db          # database only
 npm install
-npx prisma generate            # after changing prisma/schema.prisma
-npx prisma migrate deploy      # or: npm run db:migrate
-npm run db:seed
-npm run dev                    # http://localhost:3000
+npx prisma generate              # after changing prisma/schema.prisma
+npx prisma migrate deploy        # or: npm run db:migrate
+npm run db:seed                  # demo data (optional)
+npm run dev                      # http://localhost:3000
 ```
 
-`DATABASE_URL` in `.env` points at `localhost:5432` for this workflow.
+```bash
+# macOS / Linux — identical commands
+```
 
-## Product catalog — sync from the shop website
+`DATABASE_URL` in `.env` already points at `localhost:5432` for this
+workflow.
 
-Products can be tracked in two ways: created by hand (with a recipe) or
-synced from the shop's own website (Shopify). The website is only read by
-the SERVER (`SHOP_URL` in `.env`, default `https://1stbouquet.com` — its
-public `products.json`, no API key); the browser never calls the shop.
-
-- **Products page → "Sync from website"**: reads the whole catalog (~120
-  products, paged) and shows a selection list (image, title, sizes with
-  prices, search box). Only the products you tick are imported. "Sync
-  tracked products" updates the ones already tracked without importing.
-- **Every sync**: tracked products are updated automatically — title,
-  image, description, sizes and prices follow the website. Past sales keep
-  their recorded price and COGS. Tracked products that disappear from the
-  website are archived (never deleted — they may have sales history) and
-  come back automatically if the website restores them. A product YOU
-  archived (stop tracking) stays archived.
-- **New on website**: after the first sync (which only establishes a
-  baseline), products that appear on the website later show up in a list
-  with a count badge — import each with one click or dismiss it.
-- **Per size**: each website size (Medium / Large / …) is a variant with
-  its own price and its own recipe. Single-size products get one variant
-  called "Standard". Imported variants show as "Needs recipe" until you
-  fill their bill of materials (the website's stem guide is shown as a
-  hint: Mini 3–5, Small 7–9, Medium 13–16, Large 20–23, Extra Large 27–30
-  stems).
-- **Offline / graders**: the seed never calls the website; demo products
-  work without network. Sync is an optional action.
-- If the website is unreachable the sync fails with a bilingual message
-  and the existing data is kept unchanged.
-
-## AI recipe draft — one click, always confirmed by you
-
-Filling a variant's recipe by hand means transcribing what the website
-photo already shows. The recipe editor (Products → Edit recipe) has an
-**"AI suggest recipe"** button:
-
-- **What is sent**: the product's website image, title and description, the
-  size title ("Small — 20 stems", "9+1") and the shop's material list —
-  nothing else. The same provider configuration as receipt scanning is used
-  (`mock` by default, no API key needed; `openai-compatible` reads the
-  image from the public website URL — the browser never uploads anything).
-- **What comes back**: a DRAFT that only pre-fills the editor rows. Nothing
-  is saved — the recipe still goes through the same Save button and the
-  same server-side validation as a hand-typed one.
-- **AI names stay visible**: rows the AI could not match to a known item
-  are highlighted and say what it suggests ("AI suggests a new material:
-  Peony — create it on the Items page, then pick it here"); Save stays
-  disabled while such a row is unresolved. Low-confidence rows (AI
-  confidence < 0.6) get a "double-check" badge, mirroring receipt review.
-- **Stem-count check**: when the size title names a stem count, the app
-  adds up the FLOWER lines and warns (non-blocking, bilingual) when the
-  recipe doesn't add up to it — "This size looks like 20 stems, but the
-  recipe adds up to 24."
-
-## Receipt scanning — photo → AI → review → confirm (Phase 3)
-
-The main way to enter purchases: photograph the paper receipt at the flower
-market (or screenshot a Taobao order) and let AI draft the order.
-
-1. **Upload** (`/purchases/scan`, mobile-first): take a photo with the camera
-   or pick from the gallery. JPG/PNG/WebP/HEIC (converted server-side), up to
-   10 MB per image; large photos are resized before going to the AI. Several
-   photos can be pages of one receipt or separate receipts — you choose.
-2. **Extract**: the `ReceiptExtractor` interface has two implementations —
-   `mock` (default, no API key: picks a demo scenario and returns realistic
-   data) and `openai-compatible` (sends the images + the shop's known items,
-   aliases and units, expects strict JSON, validated with zod, one retry).
-   The raw AI output is kept in `ReceiptFile.extractedJson` for audit.
-3. **Review**: receipt image on one side, editable draft on the other.
-   Supplier and item names are matched automatically (exact → alias →
-   unmatched: pick or quick-create inline, with a "remember as alias"
-   checkbox). Units like 扎/bunch normalize to BUNCH; conversion factors
-   prefill from memory or the item default. Row badges flag unmatched items,
-   missing factors, bad numbers and low AI confidence; a warning shows
-   possible duplicates (same supplier + date + total).
-4. **Confirm**: nothing is saved before this. Confirming runs the SAME
-   server-side service as manual entry (same validation, decimal-exact
-   math, factor memory) in one transaction, with source `AI` and the receipt
-   photos attached to the order.
-
-## Manual purchase orders (fallback)
-
-- Record orders from any supplier in USD or CNY; CNY orders are converted to
-  the base currency with a per-order exchange rate (prefilled with the last
-  rate you used for that currency).
-- Flowers can be bought by bunch/box; enter how many stems one bunch contains
-  once — the app remembers the factor per supplier + item + unit and pre-fills
-  it on the next order.
-- Per line you can enter either a per-unit price or the line total; cost per
-  stem/sheet/etc. is always computed.
-- All amounts are recalculated server-side on save (decimal-exact); the form
-  preview is the same math.
-
-## AI provider configuration
-
-Configured entirely via environment variables (see `.env.example`):
-
-- `AI_PROVIDER=mock` (default) — built-in demo extractor, no API key needed.
-  Used automatically whenever `AI_API_KEY` is empty; the scan page offers
-  demo scenarios (USD paper receipt / CNY Taobao screenshot) and shows a
-  "Demo mode" badge.
-- `AI_PROVIDER=openai-compatible` — any OpenAI-compatible chat/vision API;
-  set `AI_API_KEY`, `AI_BASE_URL` and `AI_MODEL` explicitly.
-
-Switching to a real provider later (in `.env`, then restart the stack):
+### Running the tests
 
 ```powershell
-AI_PROVIDER=openai-compatible
-AI_API_KEY=sk-...              # required — without it demo mode is used
-AI_BASE_URL=https://api.openai.com/v1   # or any OpenAI-compatible endpoint
-AI_MODEL=gpt-4o-mini           # any vision-capable chat model
+npm test            # host: needs the `db` service running (docker compose up -d db)
 ```
 
-```powershell
-docker compose up -d --force-recreate app   # apply new env in Docker
-# or for local dev: just restart npm run dev
+```bash
+# macOS / Linux — identical
 ```
 
-## Tests
-
-Tests cover the purchase math (unit conversion, rounding, currency
-conversion), the AI extraction schema, the AI recipe draft (schema, item
-matching, stem-count check, mock provider), unit normalization, supplier/item
-matching, the duplicate check, the mock provider — plus database-backed
-suites that exercise WAC costing, reports and the edit-preservation rules
-through the real services.
-
-```powershell
-npm test
-```
-
-Tests never touch the development database (`florist`). `npm test` first
-runs `tests/ensure-test-db.mjs`, which
-
-1. resolves the test connection from `TEST_DATABASE_URL`, or derives
-   `postgresql://…/florist_test` from `DATABASE_URL` (same server),
-2. refuses to run unless the database name contains "test" (guard against
-   pointing the suite at real data),
-3. creates the database if missing, applies every Prisma migration to it,
-4. truncates all data tables so every run starts empty.
-
-Individual suites then create their own fixture rows (marked
-`stock-test-` / `report-test-` / `preserve-test-`) and delete them again.
-
-If an interrupted earlier run ever leaks test rows into the development
-database, inspect and clean them with the idempotent cleanup script:
-
-```powershell
-node prisma/cleanup-test-data.mjs          # dry run: prints what it would delete
-node prisma/cleanup-test-data.mjs --apply  # delete those rows (+ upload files)
-```
-
-It only deletes rows carrying the test markers or far-future test dates
-(years ≥ 2030); seed and business data are never matched.
-
-The suite can also run inside Docker against the compose database — this
-creates the same `florist_test` database on the `db` container:
+…or entirely in Docker (no host Node needed):
 
 ```powershell
 docker compose run --build --rm test
 ```
 
-## Future work
+The suite never touches the development database: `tests/ensure-test-db.mjs`
+derives `florist_test` from `DATABASE_URL` (refuses to run unless the name
+contains "test"), creates + migrates + truncates it, and every suite cleans
+up its own fixture rows.
 
-- **Photo stocktake.** The stocktake runner already accepts reference photos
-  of shelves; a future version could read the counted quantities from those
-  photos (vision AI) the same way receipt scanning extracts purchase lines —
-  propose draft counts per item, keep the human in the loop to confirm, and
-  never save before confirmation.
+## Demo walkthrough (5 minutes, seeded data)
 
+1. **Dashboard** (http://localhost:3000): recent orders, spend, sales and
+   low-stock summary at a glance.
+2. **Scan a receipt** (Purchases → Scan receipt): pick a demo scenario
+   (a USD paper receipt or a CNY Taobao screenshot — demo mode needs no
+   real photo), watch the AI extract lines, match items and pre-fill
+   conversion factors, fix anything in the review panel, press **Confirm**
+   — stock and unit costs update immediately.
+3. **Products** (Products page): open a bouquet → **Edit recipe** → see the
+   per-size material lines and the live material cost with its provenance
+   (which purchases the average comes from). Try **AI suggest recipe** on a
+   size that has none (demo mode returns a draft; nothing saves until you
+   press Save).
+4. **Record a sale** (Sales): pick product + size, save — the sale's cost
+   is snapshotted, stock is consumed, margin appears in the history table.
+5. **Reports** (Reports): by-item / by-category / by-supplier / by-product
+   / trend / single-item history — all in base currency, switch the month
+   range freely.
+
+## Documentation
+
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — system diagram, the
+  receipt-scan sequence, and why the browser never talks to the database
+- [docs/ERD.md](docs/ERD.md) — the data model (19 tables) and what each
+  entity is for
+- [docs/CALCULATIONS.md](docs/CALCULATIONS.md) — every cost formula:
+  unit conversion, weighted average, currency conversion, COGS, margins
+- [docs/DEVELOPMENT_LOG.md](docs/DEVELOPMENT_LOG.md) — the directed
+  decisions: problem → options → decision → result
+
+## Known limitations & future work
+
+- **Single-user, no accounts.** The app assumes one trusted user (the
+  shop owner) on a trusted network; there is no authentication.
+- **English AI only in demo mode.** The mock provider returns fixed demo
+  scenarios; real extraction quality depends on the configured model.
+- **Book stock only.** Negative stock is allowed (it means "a purchase was
+  not recorded") rather than blocked — a deliberate choice to never lose a
+  sale record.
+- **Website sync is one-way** (read-only `products.json`; no Shopify Admin
+  API), and importing a Shopify **order** into Sales is future work.
+- **Photo stocktake.** The stocktake runner already accepts reference
+  photos of shelves; a future version could read the counted quantities
+  from those photos (vision AI) the same way receipt scanning extracts
+  purchase lines — propose draft counts per item, keep the human in the
+  loop to confirm, and never save before confirmation.

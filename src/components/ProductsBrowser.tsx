@@ -79,6 +79,7 @@ export default function ProductsBrowser({ baseCurrency }: { baseCurrency: string
   const [loading, setLoading] = useState(true);
   const [reloadKey, setReloadKey] = useState(0);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<"ALL" | "ACTIVE" | "NEEDS_RECIPE" | "ARCHIVED">("ALL");
@@ -388,11 +389,14 @@ export default function ProductsBrowser({ baseCurrency }: { baseCurrency: string
   }
 
   async function toggleActive(p: ProductRow) {
+    setError(null);
+    setNotice(null);
     try {
       await apiFetch(`/api/products/${p.id}`, {
         method: "PUT",
         body: JSON.stringify({ isActive: !p.isActive }),
       });
+      setNotice(p.isActive ? t("productArchived") : t("productRestored"));
       setReloadKey((k) => k + 1);
     } catch (err) {
       setError(errorMessage(te, (err as ApiClientError).code));
@@ -985,6 +989,13 @@ export default function ProductsBrowser({ baseCurrency }: { baseCurrency: string
                   </Fragment>
                 );
               })}
+              {loading && (
+                <tr>
+                  <td colSpan={6} className="px-4 py-6 text-center text-zinc-400">
+                    {tc("loading")}
+                  </td>
+                </tr>
+              )}
               {visible.length === 0 && !loading && (
                 <tr>
                   <td colSpan={6} className="px-4 py-6 text-center text-zinc-400">
@@ -997,6 +1008,11 @@ export default function ProductsBrowser({ baseCurrency }: { baseCurrency: string
         </div>
       )}
       {error && !editingOpen && !catalogOpen && <p className="mt-4 text-sm text-red-600 dark:text-red-400">{error}</p>}
+      {!error && !editingOpen && !catalogOpen && notice && (
+        <p className="mt-4 rounded-lg border border-green-300 bg-green-50 px-4 py-2 text-sm text-green-700 dark:border-green-900 dark:bg-green-950 dark:text-green-300">
+          {notice}
+        </p>
+      )}
 
       {/* enlarged product image */}
       {lightbox && (

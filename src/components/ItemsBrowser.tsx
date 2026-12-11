@@ -20,6 +20,13 @@ export default function ItemsBrowser() {
   const [loading, setLoading] = useState(true);
   const [reloadKey, setReloadKey] = useState(0);
   const [error, setError] = useState<string | null>(null);
+  // success message handed over from the item form (?saved=created|1),
+  // read once at mount and stripped from the URL so a refresh won't repeat it
+  const [savedKind, setSavedKind] = useState<string | null>(() => {
+    if (typeof window === "undefined") return null;
+    const params = new URLSearchParams(window.location.search);
+    return params.get("saved");
+  });
   const [q, setQ] = useState("");
   const [category, setCategory] = useState("");
   const [subcategoryId, setSubcategoryId] = useState("");
@@ -48,14 +55,24 @@ export default function ItemsBrowser() {
       .catch(() => undefined);
   }, []);
 
+  useEffect(() => {
+    if (savedKind == null) return;
+    const params = new URLSearchParams(window.location.search);
+    params.delete("saved");
+    const qs = params.toString();
+    window.history.replaceState(null, "", qs ? `?${qs}` : window.location.pathname);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- run once on mount
+  }, []);
+
   async function toggleActive(item: ItemDTO) {
     setError(null);
+    setSavedKind(null);
     try {
       await apiFetch(`/api/items/${item.id}`, {
         method: "PATCH",
         body: JSON.stringify({ isActive: !item.isActive }),
       });
-      setError(item.isActive ? t("deactivated") : t("activated"));
+      setSavedKind(item.isActive ? "deactivated" : "activated");
       setReloadKey((k) => k + 1);
     } catch (err) {
       setError(errorMessage(te, (err as ApiClientError).code));
@@ -140,6 +157,11 @@ export default function ItemsBrowser() {
       {error && (
         <p className="mt-4 rounded-lg border border-red-300 bg-red-50 px-4 py-2 text-sm text-red-700 dark:border-red-900 dark:bg-red-950 dark:text-red-300">
           {error}
+        </p>
+      )}
+      {!error && savedKind && (
+        <p className="mt-4 rounded-lg border border-green-300 bg-green-50 px-4 py-2 text-sm text-green-700 dark:border-green-900 dark:bg-green-950 dark:text-green-300">
+          {savedKind === "created" ? t("itemCreated") : savedKind === "deactivated" ? t("deactivated") : savedKind === "activated" ? t("activated") : t("itemSaved")}
         </p>
       )}
 

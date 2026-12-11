@@ -28,6 +28,12 @@ export default function PurchaseOrderDetail({
   const [confirming, setConfirming] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // success message handed over from the form (?saved=created|1), read once
+  // at mount and stripped from the URL so a refresh won't repeat it
+  const [savedKind] = useState<string | null>(() => {
+    if (typeof window === "undefined") return null;
+    return new URLSearchParams(window.location.search).get("saved");
+  });
 
   useEffect(() => {
     apiFetch<{ order: PurchaseOrderDTO }>(`/api/purchase-orders/${orderId}`)
@@ -36,13 +42,22 @@ export default function PurchaseOrderDetail({
       .finally(() => setLoading(false));
   }, [orderId, te]);
 
+  useEffect(() => {
+    if (savedKind == null) return;
+    const params = new URLSearchParams(window.location.search);
+    params.delete("saved");
+    const qs = params.toString();
+    window.history.replaceState(null, "", qs ? `?${qs}` : window.location.pathname);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- run once on mount
+  }, []);
+
   async function remove() {
     if (!order) return;
     setDeleting(true);
     setError(null);
     try {
       await apiFetch(`/api/purchase-orders/${order.id}`, { method: "DELETE" });
-      router.push("/purchases");
+      router.push("/purchases?deleted=1");
     } catch (err) {
       setError(errorMessage(te, (err as ApiClientError).code));
       setDeleting(false);
@@ -105,6 +120,11 @@ export default function PurchaseOrderDetail({
       {error && (
         <p className="mt-4 rounded-lg border border-red-300 bg-red-50 px-4 py-2 text-sm text-red-700 dark:border-red-900 dark:bg-red-950 dark:text-red-300">
           {error}
+        </p>
+      )}
+      {!error && savedKind && (
+        <p className="mt-4 rounded-lg border border-green-300 bg-green-50 px-4 py-2 text-sm text-green-700 dark:border-green-900 dark:bg-green-950 dark:text-green-300">
+          {savedKind === "created" ? t("created") : t("saved")}
         </p>
       )}
 
