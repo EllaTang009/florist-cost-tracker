@@ -240,10 +240,12 @@ export type ProductVariantDTO = {
   isActive: boolean;
   shopifyVariantId: string | null;
   lines: ProductLineDTO[];
-  recipeCost: number | null; // null when an ingredient was never purchased
+  recipeCost: number | null; // PARTIAL when some ingredients were never purchased (see missingItems)
   margin: number | null;
   marginPct: number | null;
   needsRecipe: boolean;
+  // recipe items that have no purchase price yet — the cost above is partial
+  missingItems: { itemId: number; nameZh: string | null; nameEn: string | null }[];
 };
 
 export type ProductDTO = {

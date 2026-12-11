@@ -133,3 +133,33 @@ test("buildRecipeDraft matches known items, suggests new ones and checks stems",
   assert.equal(untitled.expectedStems, null);
   assert.equal(untitled.stemsMatch, true);
 });
+
+test("AI draft prefers existing items (token match) before new-item suggestions", async () => {
+  // the shop remembers "rose tint black" from an old invoice; the AI calls
+  // it "Black Rose" — a loose token match keeps the existing item
+  const black = await prisma.item.create({
+    data: { nameZh: `测试黑玫瑰 ${MARK}`, nameEn: "rose tint black", category: "FLOWER", baseUnit: "STEM", isActive: true },
+  });
+  const items = await prisma.item.findMany({ where: { isActive: true }, include: { aliases: true } });
+
+  const suggestion = recipeSuggestionSchema.parse({
+    lines: [
+      // word order + decoration ("Black Rose" vs "rose tint black") still match
+      { rawItemName: "Black Rose", quantity: 9, confidence: 0.9 },
+      // a different flower must NOT match — new-material suggestion instead
+      { rawItemName: "White Rose", quantity: 1, confidence: 0.9 },
+    ],
+  });
+  const draft = buildRecipeDraft("9+1", suggestion, items);
+  assert.equal(draft.rows[0].itemId, black.id);
+  assert.equal(draft.rows[0].category, "FLOWER");
+  assert.equal(draft.rows[1].itemId, 0);
+  assert.equal(draft.rows[1].rawItemName, "White Rose");
+
+  // stems still add up (9 matched + 1 suggested flower = 10 = "9+1")
+  assert.equal(draft.expectedStems, 10);
+  assert.equal(draft.stemsTotal, 10);
+  assert.equal(draft.stemsMatch, true);
+
+  await prisma.item.delete({ where: { id: black.id } });
+});

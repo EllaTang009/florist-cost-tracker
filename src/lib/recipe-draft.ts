@@ -1,7 +1,7 @@
 // Pure recipe-draft mapping: AI suggestion → editor rows, plus the
 // stem-count cross-check. No server-only imports — also exercised directly
 // by node --test.
-import { matchItem, isFlowerName } from "./matching.ts";
+import { matchItem, isFlowerName, normalizeName } from "./matching.ts";
 import { stemCountFromTitle } from "./ai/recipe-suggest.ts";
 import type { RecipeSuggestion } from "./ai/recipe-suggest.ts";
 
@@ -35,13 +35,37 @@ type MatchablePrismaItem = {
   aliases: { alias: string; aliasLower: string }[];
 };
 
+// Loose token match for the AI draft: every meaningful word of the AI's
+// name ("Black Rose", "Tinted rose 50CM") must appear inside one of the
+// item's names/aliases ("rose tint black" matches). Word ORDER and
+// decoration (sizes, colors spelled differently) don't matter; this prefers
+// an EXISTING item over suggesting a new one while still never matching a
+// completely different flower.
+function tokenMatchItem(raw: string, items: MatchablePrismaItem[]): number | null {
+  const tokens = raw
+    .normalize("NFKC")
+    .toLowerCase()
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter((t) => t.length >= 2);
+  if (tokens.length === 0) return null;
+  for (const it of items) {
+    const names = [it.nameZh, it.nameEn, ...(it.aliases ?? []).map((a) => a.aliasLower)]
+      .filter((n): n is string => !!n)
+      .map((n) => normalizeName(n));
+    if (names.some((n) => tokens.every((tok) => n.includes(tok)))) return it.id;
+  }
+  return null;
+}
+
 export function buildRecipeDraft(
   variantTitle: string,
   suggestion: RecipeSuggestion,
   items: MatchablePrismaItem[]
 ): RecipeDraft {
   const rows: RecipeDraftRow[] = suggestion.lines.map((l) => {
-    const itemId = matchItem(l.rawItemName, items) ?? 0;
+    // prefer an EXISTING item (exact name/alias first, then a loose token
+    // match) over suggesting a new one
+    const itemId = matchItem(l.rawItemName, items) ?? tokenMatchItem(l.rawItemName, items) ?? 0;
     const item = items.find((i) => i.id === itemId);
     const category = item ? item.category : isFlowerName(l.rawItemName) ? "FLOWER" : "SUPPLY";
     return {

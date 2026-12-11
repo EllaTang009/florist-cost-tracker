@@ -14,6 +14,7 @@ import type {
   ProductDTO,
   ProductVariantDTO,
   ShopCatalogEntry,
+  StockRow,
 } from "@/lib/types";
 
 const input =
@@ -26,6 +27,16 @@ const btnGhost =
 
 type ProductRow = ProductDTO & { variants: (ProductVariantDTO & { recipeCost: number | null; margin: number | null; marginPct: number | null; needsRecipe: boolean })[] };
 type DraftLine = { itemId: number; quantity: string; confidence?: number; newItemName?: string; newCategory?: "FLOWER" | "SUPPLY" };
+
+// Where a unit cost comes from (per item, from /api/stock) — lets the UI
+// trace a wrong price back to the purchase order that caused it.
+type CostInfo = {
+  avg: number | null;
+  count: number;
+  lastDate: string | null;
+  supplierName: string | null;
+  supplierNameEn: string | null;
+};
 
 // AI confidence below this marks the row for double-checking.
 const AI_LOW_CONFIDENCE = 0.6;
@@ -61,7 +72,8 @@ export default function ProductsBrowser({ baseCurrency }: { baseCurrency: string
 
   const [rows, setRows] = useState<ProductRow[]>([]);
   const [items, setItems] = useState<ItemDTO[]>([]);
-  const [avgByItem, setAvgByItem] = useState<Record<number, number>>({});
+  const [costByItem, setCostByItem] = useState<Record<number, CostInfo>>({});
+  const [expandedVariants, setExpandedVariants] = useState<Set<number>>(new Set());
   const [newOnWebsite, setNewOnWebsite] = useState<ShopCatalogEntry[]>([]);
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -108,18 +120,24 @@ export default function ProductsBrowser({ baseCurrency }: { baseCurrency: string
     Promise.all([
       apiFetch<{ products: ProductRow[]; newOnWebsite: ShopCatalogEntry[]; lastSyncedAt: string | null }>("/api/products"),
       apiFetch<{ items: ItemDTO[] }>("/api/items"),
-      apiFetch<{ rows: { itemId: number; avgCost: number | null }[] }>("/api/stock"),
+      apiFetch<{ rows: StockRow[] }>("/api/stock"),
     ])
       .then(([p, i, s]) => {
         setRows(p.products);
         setNewOnWebsite(p.newOnWebsite);
         setLastSyncedAt(p.lastSyncedAt);
         setItems(i.items.filter((it) => it.isActive));
-        const map: Record<number, number> = {};
+        const map: Record<number, CostInfo> = {};
         for (const row of s.rows) {
-          if (row.avgCost != null) map[row.itemId] = row.avgCost;
+          map[row.itemId] = {
+            avg: row.avgCost,
+            count: row.purchaseCount,
+            lastDate: row.lastPurchaseDate,
+            supplierName: row.lastSupplierName,
+            supplierNameEn: row.lastSupplierNameEn,
+          };
         }
-        setAvgByItem(map);
+        setCostByItem(map);
         setError(null);
       })
       .catch((err) => setError(errorMessage(te, (err as ApiClientError).code)))
@@ -285,15 +303,34 @@ export default function ProductsBrowser({ baseCurrency }: { baseCurrency: string
     let cost = 0;
     let unknown = false;
     for (const l of form.lines) {
-      const avg = avgByItem[l.itemId];
+      const info = costByItem[l.itemId];
       const qty = Number(l.quantity) || 0;
-      if (avg == null) unknown = true;
-      else cost += avg * qty;
+      if (info?.avg == null) unknown = true;
+      else cost += info.avg * qty;
     }
     const price = Number(form.defaultPrice) || 0;
     const profit = price - cost;
     return { cost, unknown, profit, marginPct: price > 0 ? (profit / price) * 100 : null };
-  }, [form.lines, form.defaultPrice, avgByItem]);
+  }, [form.lines, form.defaultPrice, costByItem]);
+
+  // "average of 2 purchases, last bought Oct 29, 2026 from …" for one item
+  function provenanceOf(info: CostInfo | undefined): string | null {
+    if (!info || info.avg == null || info.count === 0) return null;
+    return t("costProvenance", {
+      count: info.count,
+      date: info.lastDate ? formatDate(info.lastDate, locale) : "—",
+      supplier: displayName(locale, { name: info.supplierName, nameEn: info.supplierNameEn }) || "—",
+    });
+  }
+
+  function toggleExpand(variantId: number) {
+    setExpandedVariants((prev) => {
+      const next = new Set(prev);
+      if (next.has(variantId)) next.delete(variantId);
+      else next.add(variantId);
+      return next;
+    });
+  }
 
   async function uploadPhoto(file: File) {
     const fd = new FormData();
@@ -628,8 +665,8 @@ export default function ProductsBrowser({ baseCurrency }: { baseCurrency: string
               {form.lines.map((l, idx) => {
                 const item = items.find((it) => it.id === l.itemId);
                 const whole = item ? factorMustBeInteger(item.baseUnit as Unit) : true;
-                const avg = avgByItem[l.itemId];
-                const lineCost = avg != null ? avg * (Number(l.quantity) || 0) : null;
+                const info = costByItem[l.itemId];
+                const lineCost = info?.avg != null ? info.avg * (Number(l.quantity) || 0) : null;
                 const low = l.confidence != null && l.confidence < AI_LOW_CONFIDENCE;
                 return (
                   <div
@@ -659,9 +696,15 @@ export default function ProductsBrowser({ baseCurrency }: { baseCurrency: string
                       value={l.quantity}
                       onChange={(e) => setLine(idx, { quantity: e.target.value })}
                     />
-                    <span className="w-16 text-xs text-zinc-400">{item ? tu(item.baseUnit as Unit) : ""}</span>
-                    <span className="w-20 text-sm tabular-nums text-zinc-500">
-                      {lineCost != null ? money(lineCost) : "?"}
+                    <span className="text-sm tabular-nums text-zinc-600 dark:text-zinc-300">
+                      {l.quantity} {item ? tu(item.baseUnit as Unit) : ""} ×{" "}
+                      <UnitCost
+                        avg={info?.avg ?? null}
+                        provenance={provenanceOf(info)}
+                        money={money}
+                        noPriceYet={t("noPriceYet")}
+                      />{" "}
+                      = {lineCost != null ? money(lineCost) : "—"}
                     </span>
                     {l.itemId === 0 && l.newItemName && (
                       <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs text-amber-700 dark:bg-amber-900/40 dark:text-amber-300">
@@ -696,7 +739,11 @@ export default function ProductsBrowser({ baseCurrency }: { baseCurrency: string
               <span>
                 {t("recipeCost")}:{" "}
                 <strong className="tabular-nums">
-                  {preview.unknown ? t("costUnknown") : money(preview.cost)}
+                  {preview.unknown
+                    ? preview.cost > 0
+                      ? `${money(preview.cost)} (${t("costPartial")})`
+                      : t("costUnknown")
+                    : money(preview.cost)}
                 </strong>
               </span>
               <span>
@@ -818,82 +865,126 @@ export default function ProductsBrowser({ baseCurrency }: { baseCurrency: string
               </tr>
             </thead>
             <tbody>
-              {visible.map((p) => (
-                <Fragment key={p.id}>
-                  {p.variants.map((v, idx) => (
-                    <tr
-                      key={`${p.id}-${v.id}`}
-                      className={`border-t border-zinc-200 dark:border-zinc-800 ${p.isActive ? "" : "opacity-50"} ${v.isActive ? "" : "line-through"}`}
-                    >
-                      {idx === 0 && (
-                        <>
-                          <td className="px-4 py-2 align-top" rowSpan={p.variants.length}>
-                            <div className="flex items-center gap-3">
-                              {p.imageUrl ? (
-                                // eslint-disable-next-line @next/next/no-img-element
-                                <img src={p.imageUrl} alt="" className="h-9 w-9 rounded object-cover" />
-                              ) : p.photo ? (
-                                <Image src={p.photo.url} alt="" width={36} height={36} unoptimized className="h-9 w-9 rounded object-cover" />
-                              ) : (
-                                <span className="flex h-9 w-9 items-center justify-center rounded bg-zinc-100 text-xs text-zinc-400 dark:bg-zinc-800">🌸</span>
-                              )}
-                              <div>
-                                <div className="font-medium">{displayName(locale, p)}</div>
-                                <div className="mt-0.5 flex items-center gap-2">
-                                  {statusBadge(p)}
-                                  {p.productUrl && (
-                                    <a href={p.productUrl} target="_blank" rel="noreferrer" className="text-xs text-blue-600 hover:underline dark:text-blue-400">
-                                      {t("viewOnWebsite")}
-                                    </a>
-                                  )}
+              {visible.map((p) => {
+                // expanded recipe-line rows count toward the product cell's rowSpan
+                const extraRows = p.variants.reduce(
+                  (s, v) => s + (expandedVariants.has(v.id) ? v.lines.length : 0),
+                  0
+                );
+                return (
+                  <Fragment key={p.id}>
+                    {p.variants.map((v, idx) => (
+                      <Fragment key={`${p.id}-${v.id}`}>
+                        <tr
+                          className={`border-t border-zinc-200 dark:border-zinc-800 ${p.isActive ? "" : "opacity-50"} ${v.isActive ? "" : "line-through"}`}
+                        >
+                          {idx === 0 && (
+                            <td className="px-4 py-2 align-top" rowSpan={p.variants.length + extraRows}>
+                              <div className="flex items-start gap-3">
+                                {p.imageUrl ? (
+                                  // eslint-disable-next-line @next/next/no-img-element
+                                  <img src={p.imageUrl} alt="" className="h-9 w-9 rounded object-cover" />
+                                ) : p.photo ? (
+                                  <Image src={p.photo.url} alt="" width={36} height={36} unoptimized className="h-9 w-9 rounded object-cover" />
+                                ) : (
+                                  <span className="flex h-9 w-9 items-center justify-center rounded bg-zinc-100 text-xs text-zinc-400 dark:bg-zinc-800">🌸</span>
+                                )}
+                                <div>
+                                  <div className="font-medium">{displayName(locale, p)}</div>
+                                  <div className="mt-0.5 flex flex-wrap items-center gap-2">
+                                    {statusBadge(p)}
+                                    {p.productUrl && (
+                                      <a href={p.productUrl} target="_blank" rel="noreferrer" className="text-xs text-blue-600 hover:underline dark:text-blue-400">
+                                        {t("viewOnWebsite")}
+                                      </a>
+                                    )}
+                                  </div>
+                                  {/* product-level actions — separate from the per-size recipe buttons */}
+                                  <div className="mt-1 flex flex-col items-start gap-1 lg:flex-row lg:gap-3">
+                                    {!p.shopifyId && (
+                                      <button className="text-xs text-zinc-600 hover:underline dark:text-zinc-300" onClick={() => startEditProduct(p)}>
+                                        {tc("edit")}
+                                      </button>
+                                    )}
+                                    <button className="text-xs text-zinc-600 hover:underline dark:text-zinc-300" onClick={() => toggleActive(p)}>
+                                      {p.isActive ? tc("deactivate") : tc("activate")}
+                                    </button>
+                                  </div>
                                 </div>
                               </div>
+                            </td>
+                          )}
+                          <td className="px-4 py-2 align-top">
+                            <div className="flex items-center gap-1">
+                              {v.lines.length > 0 && (
+                                <button
+                                  type="button"
+                                  aria-expanded={expandedVariants.has(v.id)}
+                                  title={expandedVariants.has(v.id) ? t("collapseLines") : t("expandLines")}
+                                  className="px-1 text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200"
+                                  onClick={() => toggleExpand(v.id)}
+                                >
+                                  {expandedVariants.has(v.id) ? "▾" : "▸"}
+                                </button>
+                              )}
+                              <span>{v.title}</span>
+                              {!v.isActive && <span className="ml-1 text-xs text-zinc-400">{t("statusArchived")}</span>}
+                              {v.isActive && v.needsRecipe && <span className="ml-1 rounded-full bg-amber-100 px-2 py-0.5 text-xs text-amber-700 dark:bg-amber-900/40 dark:text-amber-300">{t("statusNeedsRecipe")}</span>}
                             </div>
                           </td>
-                        </>
-                      )}
-                      <td className="px-4 py-2">
-                        {v.title}
-                        {!v.isActive && <span className="ml-2 text-xs text-zinc-400">{t("statusArchived")}</span>}
-                        {v.isActive && v.needsRecipe && <span className="ml-2 rounded-full bg-amber-100 px-2 py-0.5 text-xs text-amber-700 dark:bg-amber-900/40 dark:text-amber-300">{t("statusNeedsRecipe")}</span>}
-                      </td>
-                      <td className="px-4 py-2 tabular-nums">
-                        {money(v.price)}
-                        {v.compareAtPrice != null && v.compareAtPrice > v.price && (
-                          <span className="ml-2 text-xs text-zinc-400 line-through">{money(v.compareAtPrice)}</span>
-                        )}
-                      </td>
-                      <td className="px-4 py-2 tabular-nums">
-                        {v.needsRecipe ? t("needsRecipe") : v.recipeCost == null ? t("costUnknown") : money(v.recipeCost)}
-                      </td>
-                      <td className="px-4 py-2 tabular-nums">
-                        {v.needsRecipe || v.recipeCost == null || v.margin == null || v.marginPct == null
-                          ? "—"
-                          : `${money(v.margin)} (${v.marginPct.toFixed(1)}%)`}
-                      </td>
-                      <td className="px-4 py-2">
-                        {idx === 0 && (
-                          <div className="flex flex-wrap gap-3">
-                            {v.isActive && (
-                              <button className="text-zinc-600 hover:underline dark:text-zinc-300" onClick={() => startEditRecipe(p, v)}>
-                                {t("editRecipe")}
-                              </button>
+                          <td className="px-4 py-2 align-top tabular-nums">
+                            {money(v.price)}
+                            {v.compareAtPrice != null && v.compareAtPrice > v.price && (
+                              <span className="ml-2 text-xs text-zinc-400 line-through">{money(v.compareAtPrice)}</span>
                             )}
-                            {!p.shopifyId && (
-                              <button className="text-zinc-600 hover:underline dark:text-zinc-300" onClick={() => startEditProduct(p)}>
-                                {tc("edit")}
-                              </button>
+                          </td>
+                          <td className="px-4 py-2 align-top tabular-nums">
+                            {v.needsRecipe ? t("needsRecipe") : v.recipeCost == null ? t("costUnknown") : money(v.recipeCost)}
+                            {!v.needsRecipe && v.missingItems.length > 0 && (
+                              <div className="mt-1 text-xs font-normal text-amber-600 dark:text-amber-400">
+                                {t("costIncomplete", {
+                                  names: v.missingItems.map((m) => displayName(locale, m)).join(", "),
+                                })}
+                              </div>
                             )}
-                            <button className="text-zinc-600 hover:underline dark:text-zinc-300" onClick={() => toggleActive(p)}>
-                              {p.isActive ? tc("deactivate") : tc("activate")}
+                          </td>
+                          <td className="px-4 py-2 align-top tabular-nums">
+                            {v.needsRecipe || v.recipeCost == null || v.margin == null || v.marginPct == null
+                              ? "—"
+                              : `${money(v.margin)} (${v.marginPct.toFixed(1)}%)`}
+                          </td>
+                          <td className="px-4 py-2 align-top">
+                            <button className="text-zinc-600 hover:underline dark:text-zinc-300" onClick={() => startEditRecipe(p, v)}>
+                              {t("editRecipe")}
                             </button>
-                          </div>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </Fragment>
-              ))}
+                          </td>
+                        </tr>
+                        {expandedVariants.has(v.id) &&
+                          v.lines.map((l, li) => {
+                            const info = costByItem[l.itemId];
+                            const lineCost = info?.avg != null ? info.avg * Number(l.quantity) : null;
+                            return (
+                              <tr key={`${v.id}-line-${li}`} className="border-t border-zinc-100 bg-zinc-50/70 text-xs dark:border-zinc-900 dark:bg-zinc-900/60">
+                                <td colSpan={5} className="px-4 py-1.5">
+                                  <span className="tabular-nums">
+                                    {Number(l.quantity)} {tu(l.item.baseUnit)} ×{" "}
+                                    <UnitCost
+                                      avg={info?.avg ?? null}
+                                      provenance={provenanceOf(info)}
+                                      money={money}
+                                      noPriceYet={t("noPriceYet")}
+                                    />{" "}
+                                    = {lineCost != null ? money(lineCost) : "—"} · {displayName(locale, l.item)}
+                                  </span>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                      </Fragment>
+                    ))}
+                  </Fragment>
+                );
+              })}
               {visible.length === 0 && !loading && (
                 <tr>
                   <td colSpan={6} className="px-4 py-6 text-center text-zinc-400">
@@ -915,5 +1006,39 @@ export default function ProductsBrowser({ baseCurrency }: { baseCurrency: string
         </div>
       )}
     </div>
+  );
+}
+
+// One unit price with its provenance: hover (title) or tap/keyboard (click
+// toggle) shows which purchases the average comes from.
+function UnitCost({
+  avg,
+  provenance,
+  money,
+  noPriceYet,
+}: {
+  avg: number | null;
+  provenance: string | null;
+  money: (v: number) => string;
+  noPriceYet: string;
+}) {
+  const [open, setOpen] = useState(false);
+  if (avg == null) {
+    return <span className="whitespace-nowrap text-amber-600 dark:text-amber-400">{noPriceYet}</span>;
+  }
+  return (
+    <span className="inline-flex flex-col items-start">
+      <button
+        type="button"
+        title={provenance ?? undefined}
+        onClick={() => provenance && setOpen((o) => !o)}
+        className={provenance ? "underline decoration-dotted underline-offset-2" : ""}
+      >
+        {money(avg)}
+      </button>
+      {open && provenance && (
+        <span className="max-w-72 text-left text-[11px] font-normal text-zinc-500 dark:text-zinc-400">{provenance}</span>
+      )}
+    </span>
   );
 }

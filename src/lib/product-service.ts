@@ -218,33 +218,43 @@ export async function updateVariantRecipe(variantId: number, lines: RecipeLine[]
 }
 
 // Recipe cost for many VARIANTS: Σ line.quantity × avgCost(line.item),
-// margin against the variant's own price.
+// margin against the variant's own price. The cost is PARTIAL when some
+// ingredients were never purchased — `missing` lists those items so the UI
+// can show what is still unpriced instead of a bare "unknown".
+export type VariantCostRow = {
+  recipeCost: number | null; // null when nothing is priced at all
+  margin: number | null;
+  marginPct: number | null;
+  missing: { itemId: number; nameZh: string | null; nameEn: string | null }[];
+};
+
 export async function variantCostRows(
   db: PrismaClient
-): Promise<Map<number, { recipeCost: number | null; margin: number | null; marginPct: number | null }>> {
+): Promise<Map<number, VariantCostRow>> {
   const variants = await db.productVariant.findMany({
-    include: { lines: true },
+    include: { lines: { include: { item: { select: { nameZh: true, nameEn: true } } } } },
   });
   const rows = await stockRows(db);
   const avgByItem = new Map(rows.map((r) => [r.itemId, r.avgCost]));
   const out = new Map();
   for (const v of variants) {
     let cost = 0;
-    let complete = v.lines.length > 0;
+    const missing: VariantCostRow["missing"] = [];
     for (const l of v.lines) {
       const avg = avgByItem.get(l.itemId);
       if (avg == null) {
-        complete = false; // an ingredient was never purchased — cost unknown
+        // an ingredient was never purchased — name it in the warning
+        missing.push({ itemId: l.itemId, nameZh: l.item.nameZh, nameEn: l.item.nameEn });
         continue;
       }
       cost += Number(l.quantity) * avg;
     }
     const price = Number(v.price);
-    const recipeCost = complete ? cost : null;
-    const margin = recipeCost != null ? price - recipeCost : null;
-    const marginPct =
-      recipeCost != null && price > 0 ? ((price - recipeCost) / price) * 100 : null;
-    out.set(v.id, { recipeCost, margin, marginPct });
+    const recipeCost = cost > 0 ? cost : null;
+    // margin only means something when the cost is complete
+    const margin = recipeCost != null && missing.length === 0 ? price - recipeCost : null;
+    const marginPct = margin != null && price > 0 ? (margin / price) * 100 : null;
+    out.set(v.id, { recipeCost, margin, marginPct, missing });
   }
   return out;
 }

@@ -26,6 +26,11 @@ export type StockRow = {
   value: number; // stock × avgCost (negative stock → negative value)
   lowStockThreshold: number | null;
   lastStocktake: string | null; // YYYY-MM-DD of the last confirmed count
+  // Provenance of avgCost (trace a wrong price back to its purchase order):
+  purchaseCount: number; // number of purchase LINES behind the average
+  lastPurchaseDate: string | null; // YYYY-MM-DD of the most recent line
+  lastSupplierName: string | null; // supplier of that most recent line
+  lastSupplierNameEn: string | null;
 };
 
 const num = (v: unknown): number => Number(v ?? 0);
@@ -48,7 +53,11 @@ export async function stockRows(
       COALESCE(w.qty, 0)   AS "wasted",
       COALESCE(adj.diff, 0) AS "adjusted",
       COALESCE(c.spend, 0) AS "spend",
-      lst.last_date        AS "lastStocktake"
+      lst.last_date        AS "lastStocktake",
+      COALESCE(pm.cnt, 0)  AS "cnt",
+      pm.last_date         AS "last_purchase_date",
+      ls.sup_name          AS "sup_name",
+      ls.sup_name_en       AS "sup_name_en"
     FROM "items" i
     LEFT JOIN (SELECT pl."itemId" iid, SUM(pl."baseQuantity") qty
                FROM "purchase_lines" pl GROUP BY pl."itemId") p ON p.iid = i."id"
@@ -68,6 +77,19 @@ export async function stockRows(
                JOIN "stocktakes" st ON st."id" = stl."stocktakeId"
                WHERE st."status" = 'CONFIRMED'
                GROUP BY stl."itemId") lst ON lst.iid = i."id"
+    LEFT JOIN (SELECT pl."itemId" iid, COUNT(*) cnt, MAX(po."orderDate") last_date
+               FROM "purchase_lines" pl
+               JOIN "purchase_orders" po ON po."id" = pl."orderId"
+               GROUP BY pl."itemId") pm ON pm.iid = i."id"
+    LEFT JOIN LATERAL (
+      SELECT s."name" AS sup_name, s."nameEn" AS sup_name_en
+      FROM "purchase_lines" pl2
+      JOIN "purchase_orders" po2 ON po2."id" = pl2."orderId"
+      JOIN "suppliers" s ON s."id" = po2."supplierId"
+      WHERE pl2."itemId" = i."id"
+      ORDER BY po2."orderDate" DESC, po2."id" DESC, pl2."id" DESC
+      LIMIT 1
+    ) ls ON TRUE
     WHERE TRUE ${categoryFilter} ${itemFilter}
     ORDER BY i."category" ASC, i."nameZh" ASC NULLS LAST, i."nameEn" ASC
   `;
@@ -97,6 +119,12 @@ export async function stockRows(
       lastStocktake: r.lastStocktake
         ? new Date(r.lastStocktake as string).toISOString().slice(0, 10)
         : null,
+      purchaseCount: num(r.cnt),
+      lastPurchaseDate: r.last_purchase_date
+        ? new Date(r.last_purchase_date as string).toISOString().slice(0, 10)
+        : null,
+      lastSupplierName: (r.sup_name as string | null) ?? null,
+      lastSupplierNameEn: (r.sup_name_en as string | null) ?? null,
     };
   });
 }

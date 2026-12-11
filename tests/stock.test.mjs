@@ -90,6 +90,7 @@ test("WAC, sale consumption, COGS snapshot, wastage, stocktake", async () => {
     assert.ok(Math.abs(c.recipeCost - (10 * (34 / 60) + 1.5 * 2)) < 1e-4);
     assert.ok(Math.abs(c.margin - (80 - c.recipeCost)) < 1e-4);
     assert.ok(Math.abs(c.marginPct - ((80 - c.recipeCost) / 80) * 100) < 1e-6);
+    assert.equal(c.missing.length, 0); // every ingredient has a purchase price
 
     // whole-number rule: 2.5 stems is rejected for STEM items
     await assert.rejects(
@@ -185,6 +186,36 @@ test("WAC, sale consumption, COGS snapshot, wastage, stocktake", async () => {
     const paperRow = rows.find((r) => r.itemId === paper.id);
     assert.equal(paperRow.stock, 88);
     assert.ok(Math.abs(paperRow.value - 88 * 0.5) < 1e-6);
+
+    // ---- partial recipe cost: unpriced ingredient is named, not "unknown" ----
+    const ghost = await prisma.item.create({
+      data: { nameZh: `测试未采购 ${MARK}`, nameEn: "Never Purchased", category: "FLOWER", baseUnit: "STEM", isActive: true },
+    });
+    const partialProduct = await createProduct({
+      nameZh: `测试部分成本 ${MARK}`, nameEn: "Partial Bouquet", defaultPrice: 50,
+      lines: [
+        { itemId: rose.id, quantity: 10 },
+        { itemId: ghost.id, quantity: 5 },
+      ],
+    });
+    const partialCosts = await variantCostRows(prisma);
+    const pc = partialCosts.get(partialProduct.variants[0].id);
+    // the priced ingredient still contributes (partial sum), the unpriced one is listed
+    assert.ok(Math.abs(pc.recipeCost - 10 * (74 / 80)) < 1e-4);
+    assert.equal(pc.missing.length, 1);
+    assert.equal(pc.missing[0].itemId, ghost.id);
+    assert.equal(pc.margin, null); // margin on a partial cost would lie
+    await prisma.product.delete({ where: { id: partialProduct.id } });
+    await prisma.item.delete({ where: { id: ghost.id } });
+
+    // ---- avg-cost provenance: which purchases, last one from whom ----
+    const roseRow = rows.find((r) => r.itemId === rose.id);
+    assert.equal(roseRow.purchaseCount, 3); // 3 purchase LINES behind the average
+    assert.equal(roseRow.lastPurchaseDate, "2030-02-20");
+    assert.ok(roseRow.lastSupplierName.startsWith("Stock Test Market")); // most recent order
+    const paperProv = rows.find((r) => r.itemId === paper.id);
+    assert.equal(paperProv.purchaseCount, 1);
+    assert.equal(paperProv.lastPurchaseDate, "2030-02-05");
   } finally {
     // scoped by the rows this test created (never touches seed/user data)
     if (takeId != null) {

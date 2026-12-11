@@ -32,6 +32,7 @@ export async function GET() {
             margin: c?.margin ?? null,
             marginPct: c?.marginPct ?? null,
             needsRecipe: v.lines.length === 0,
+            missingItems: c?.missing ?? [],
           };
         }),
       };

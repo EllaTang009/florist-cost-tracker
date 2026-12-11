@@ -49,6 +49,19 @@ export default function SalesBrowser({ baseCurrency }: { baseCurrency: string })
   const [warnings, setWarnings] = useState<StockWarning[]>([]);
   const [saving, setSaving] = useState(false);
 
+  // history filter (client-side, like the other list pages' search bars)
+  const [historyQuery, setHistoryQuery] = useState("");
+
+  const visibleSales = useMemo(() => {
+    const q = historyQuery.trim().toLowerCase();
+    if (!q) return sales;
+    return sales.filter((s) =>
+      `${s.product.nameZh ?? ""} ${s.product.nameEn ?? ""} ${s.variant?.title ?? ""} ${s.saleDate}`
+        .toLowerCase()
+        .includes(q)
+    );
+  }, [sales, historyQuery]);
+
   useEffect(() => {
     Promise.all([
       apiFetch<{ sales: SaleDTO[] }>("/api/sales"),
@@ -272,23 +285,34 @@ export default function SalesBrowser({ baseCurrency }: { baseCurrency: string })
       </form>
 
       <div>
-        <h2 className="text-base font-semibold text-zinc-900 dark:text-zinc-50">{t("historyTitle")}</h2>
+        <div className="z-20 bg-zinc-50 py-2 dark:bg-black md:sticky md:top-[8rem]">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 className="text-base font-semibold text-zinc-900 dark:text-zinc-50">{t("historyTitle")}</h2>
+            <input
+              type="search"
+              className={`${input} w-56`}
+              placeholder={t("searchHistory")}
+              value={historyQuery}
+              onChange={(e) => setHistoryQuery(e.target.value)}
+            />
+          </div>
+        </div>
         <div className="mt-3 overflow-x-auto rounded-xl border border-zinc-200 lg:overflow-visible dark:border-zinc-800">
           <table className="w-full text-sm">
             <thead className="bg-zinc-50 text-left text-xs uppercase tracking-wide text-zinc-500 dark:bg-zinc-900">
               <tr>
-                <th className="bg-zinc-50 px-4 py-2 lg:sticky lg:top-[8rem] z-10 dark:bg-zinc-900">{t("date")}</th>
-                <th className="bg-zinc-50 px-4 py-2 lg:sticky lg:top-[8rem] z-10 dark:bg-zinc-900">{t("product")}</th>
-                <th className="bg-zinc-50 px-4 py-2 lg:sticky lg:top-[8rem] z-10 dark:bg-zinc-900">{t("quantity")}</th>
-                <th className="bg-zinc-50 px-4 py-2 lg:sticky lg:top-[8rem] z-10 dark:bg-zinc-900">{t("revenue")}</th>
-                <th className="bg-zinc-50 px-4 py-2 lg:sticky lg:top-[8rem] z-10 dark:bg-zinc-900">{t("cost")}</th>
-                <th className="bg-zinc-50 px-4 py-2 lg:sticky lg:top-[8rem] z-10 dark:bg-zinc-900">{t("profit")}</th>
-                <th className="bg-zinc-50 px-4 py-2 lg:sticky lg:top-[8rem] z-10 dark:bg-zinc-900">{t("margin")}</th>
-                <th className="bg-zinc-50 px-4 py-2 lg:sticky lg:top-[8rem] z-10 dark:bg-zinc-900"></th>
+                <th className="bg-zinc-50 px-4 py-2 lg:sticky lg:top-[11.5rem] z-10 dark:bg-zinc-900">{t("date")}</th>
+                <th className="bg-zinc-50 px-4 py-2 lg:sticky lg:top-[11.5rem] z-10 dark:bg-zinc-900">{t("product")}</th>
+                <th className="bg-zinc-50 px-4 py-2 lg:sticky lg:top-[11.5rem] z-10 dark:bg-zinc-900">{t("quantity")}</th>
+                <th className="bg-zinc-50 px-4 py-2 lg:sticky lg:top-[11.5rem] z-10 dark:bg-zinc-900">{t("revenue")}</th>
+                <th className="bg-zinc-50 px-4 py-2 lg:sticky lg:top-[11.5rem] z-10 dark:bg-zinc-900">{t("cost")}</th>
+                <th className="bg-zinc-50 px-4 py-2 lg:sticky lg:top-[11.5rem] z-10 dark:bg-zinc-900">{t("profit")}</th>
+                <th className="bg-zinc-50 px-4 py-2 lg:sticky lg:top-[11.5rem] z-10 dark:bg-zinc-900">{t("margin")}</th>
+                <th className="bg-zinc-50 px-4 py-2 lg:sticky lg:top-[11.5rem] z-10 dark:bg-zinc-900"></th>
               </tr>
             </thead>
             <tbody>
-              {sales.map((s) => {
+              {visibleSales.map((s) => {
                 const profit = s.revenue - s.cogs;
                 return (
                   <tr key={s.id} className="border-t border-zinc-200 dark:border-zinc-800">
@@ -315,10 +339,10 @@ export default function SalesBrowser({ baseCurrency }: { baseCurrency: string })
                   </tr>
                 );
               })}
-              {sales.length === 0 && !loading && (
+              {visibleSales.length === 0 && !loading && (
                 <tr>
                   <td colSpan={8} className="px-4 py-6 text-center text-zinc-400">
-                    {t("noSales")}
+                    {sales.length === 0 ? t("noSales") : t("noResults")}
                   </td>
                 </tr>
               )}
