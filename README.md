@@ -122,13 +122,39 @@ docker compose up -d --force-recreate app   # apply new env in Docker
 # or for local dev: just restart npm run dev
 ```
 
-## Unit tests
+## Tests
 
-Unit tests cover the purchase math (unit conversion, rounding, currency
+Tests cover the purchase math (unit conversion, rounding, currency
 conversion), the AI extraction schema, unit normalization, supplier/item
-matching, the duplicate check and the mock provider:
+matching, the duplicate check, the mock provider — plus database-backed
+suites that exercise WAC costing, reports and the edit-preservation rules
+through the real services.
 
 ```powershell
 npm test
 ```
+
+Tests never touch the development database (`florist`). `npm test` first
+runs `tests/ensure-test-db.mjs`, which
+
+1. resolves the test connection from `TEST_DATABASE_URL`, or derives
+   `postgresql://…/florist_test` from `DATABASE_URL` (same server),
+2. refuses to run unless the database name contains "test" (guard against
+   pointing the suite at real data),
+3. creates the database if missing, applies every Prisma migration to it,
+4. truncates all data tables so every run starts empty.
+
+Individual suites then create their own fixture rows (marked
+`stock-test-` / `report-test-` / `preserve-test-`) and delete them again.
+
+If an interrupted earlier run ever leaks test rows into the development
+database, inspect and clean them with the idempotent cleanup script:
+
+```powershell
+node prisma/cleanup-test-data.mjs          # dry run: prints what it would delete
+node prisma/cleanup-test-data.mjs --apply  # delete those rows (+ upload files)
+```
+
+It only deletes rows carrying the test markers or far-future test dates
+(years ≥ 2030); seed and business data are never matched.
 

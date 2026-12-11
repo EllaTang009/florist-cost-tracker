@@ -11,42 +11,16 @@
 //   Wastage: 2 m ribbon; Stocktake: paper counted 88 of 100 (−12 → $6 loss)
 import test from "node:test";
 import assert from "node:assert/strict";
-import { registerHooks } from "node:module";
-import { pathToFileURL } from "node:url";
-import { existsSync, statSync } from "node:fs";
-import { resolve, join } from "node:path";
+import { prisma } from "./setup.mjs";
 
-try {
-  process.loadEnvFile();
-} catch {
-  // fall back to ambient env
-}
-
-registerHooks({
-  resolve(specifier, context, next) {
-    if (specifier.startsWith("@/")) {
-      const base = resolve("src", specifier.slice(2));
-      for (const cand of [base, `${base}.ts`, `${base}.tsx`, join(base, "index.ts")]) {
-        try {
-          if (existsSync(cand) && statSync(cand).isFile())
-            return next(pathToFileURL(cand).href, context);
-        } catch {
-          // fall through
-        }
-      }
-    }
-    return next(specifier, context);
-  },
-});
-
+// dynamic imports — setup.mjs registered the alias hook and pointed
+// DATABASE_URL at the test database before these modules load
 const { createPurchaseOrder } = await import("../src/lib/purchase-service.ts");
 const { createProduct, productCostRows } = await import("../src/lib/product-service.ts");
 const { createSale } = await import("../src/lib/sale-service.ts");
 const { createStocktake, updateStocktake } = await import("../src/lib/stocktake-service.ts");
 const { itemStockInfo, stockRows } = await import("../src/lib/stock.ts");
 const { ApiError } = await import("../src/lib/api.ts");
-const { PrismaClient } = await import("@prisma/client");
-const prisma = new PrismaClient();
 
 const MARK = `stock-test-${Date.now()}`;
 

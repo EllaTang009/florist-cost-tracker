@@ -9,33 +9,7 @@
 // The far-past month (2030-01) collides with no real data.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { registerHooks } from "node:module";
-import { pathToFileURL } from "node:url";
-import { existsSync, statSync } from "node:fs";
-import { resolve, join } from "node:path";
-
-try {
-  process.loadEnvFile();
-} catch {
-  // fall back to ambient env
-}
-
-registerHooks({
-  resolve(specifier, context, next) {
-    if (specifier.startsWith("@/")) {
-      const base = resolve("src", specifier.slice(2));
-      for (const cand of [base, `${base}.ts`, `${base}.tsx`, join(base, "index.ts")]) {
-        try {
-          if (existsSync(cand) && statSync(cand).isFile())
-            return next(pathToFileURL(cand).href, context);
-        } catch {
-          // fall through
-        }
-      }
-    }
-    return next(specifier, context);
-  },
-});
+import { prisma } from "./setup.mjs";
 
 const { createPurchaseOrder } = await import("../src/lib/purchase-service.ts");
 const {
@@ -49,8 +23,6 @@ const {
   shiftMonth,
   monthRange,
 } = await import("../src/lib/reports.ts");
-const { PrismaClient } = await import("@prisma/client");
-const prisma = new PrismaClient();
 
 const MARK = `report-test-${Date.now()}`;
 const M = "2030-01";

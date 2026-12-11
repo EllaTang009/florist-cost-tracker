@@ -4,20 +4,13 @@
 //  - cache reuse (at most one API call per currency + month)
 //  - offline fallback to the last cached rate, never blocking
 //  - unavailable: rate null, owner enters one by hand
-// The HTTP call is mocked; DB-backed cases use real cache rows in test-only
-// months (2049-*) so they never collide with seed or user data.
+// The HTTP call is mocked; DB-backed cases use real cache rows in the test
+// database (test-only months 2049-*) so they never collide with real data.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { PrismaClient } from "@prisma/client";
-
-try {
-  process.loadEnvFile();
-} catch {
-  // fall back to ambient env
-}
+import { prisma } from "./setup.mjs";
 
 const { getMonthStartRate, monthKeyOf } = await import("../src/lib/fx.ts");
-const prisma = new PrismaClient();
 
 const RATE_DATE = "2048-12-31"; // Friday before the weekend 1st of 2049-01
 

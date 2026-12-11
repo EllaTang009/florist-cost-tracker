@@ -1,45 +1,14 @@
-// Edit-preservation rules, exercised against the real database through the
-// real service: editing an order must never change its scan provenance —
+// Edit-preservation rules, exercised against the real (test) database through
+// the real service: editing an order must never change its scan provenance —
 // source, invoice number (unless the payload edits it) and the receipt
 // file link. Creates its own rows and cleans them up afterwards.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { registerHooks } from "node:module";
-import { pathToFileURL } from "node:url";
-import { existsSync, statSync } from "node:fs";
-import { resolve, join } from "node:path";
+import { prisma } from "./setup.mjs";
 
-// Node does not load .env by itself; the service needs DATABASE_URL.
-try {
-  process.loadEnvFile();
-} catch {
-  // no .env — Prisma will fall back to the ambient environment
-}
-
-// Resolve the app's "@/..." alias to src/**/xxx.ts for node --test.
-registerHooks({
-  resolve(specifier, context, next) {
-    if (specifier.startsWith("@/")) {
-      const base = resolve("src", specifier.slice(2));
-      for (const cand of [base, `${base}.ts`, `${base}.tsx`, join(base, "index.ts")]) {
-        try {
-          if (existsSync(cand) && statSync(cand).isFile())
-            return next(pathToFileURL(cand).href, context);
-        } catch {
-          // fall through
-        }
-      }
-    }
-    return next(specifier, context);
-  },
-});
-
-// dynamic import — the hook must be registered first
 const { createPurchaseOrder, updatePurchaseOrder } = await import(
   "../src/lib/purchase-service.ts"
 );
-const { PrismaClient } = await import("@prisma/client");
-const prisma = new PrismaClient();
 
 const MARK = `preserve-test-${Date.now()}`;
 let orderId;
