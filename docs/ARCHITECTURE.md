@@ -84,6 +84,9 @@ The browser only ever speaks JSON with Next.js route handlers under
 
 Layer map (inside-out):
 
+- `src/app/**` (Next.js App Router) — page routes and layouts, rendered on
+  the server; the interactive parts of each page are React client
+  components that load and save data through the API.
 - `src/app/api/**` — thin route handlers: parse input (`readJson` +
   zod schemas in `validation.ts`), delegate, map errors
   (`handleRoute` → stable machine codes like `DUPLICATE`, `REFERENCED`,
@@ -108,31 +111,54 @@ the very last step.
 ```mermaid
 sequenceDiagram
     actor Owner
-    participant B as Browser (ReceiptScanClient)
-    participant A as /api/receipts/extract
+    participant B as Browser (ReceiptScanClient / ReceiptReview)
+    participant U as POST /api/uploads
+    participant X as POST /api/uploads/[id]/extract
+    participant C as POST /api/receipts/confirm
     participant E as ReceiptExtractor (mock | openai-compatible)
     participant P as Prisma / PostgreSQL
+    participant V as uploads volume
 
-    Owner->>B: pick 1–10 receipt photos
-    B->>A: POST FormData (photos)
-    A->>A: validate type/size, convert HEIC, resize large images
-    A->>P: insert ReceiptFile rows (status PENDING)
-    A->>E: extract(image paths, known items/aliases/units)
-    E-->>A: strict JSON draft (zod-validated, 1 retry)
-    A->>P: update ReceiptFile: extractedJson + status DONE
-    A-->>B: draft (items, quantities, units, factors, prices)
-    B->>B: render review panel<br/>(auto-match items/suppliers, badges for<br/>unmatched rows, missing factors, duplicates)
-    Owner->>B: fix / accept rows, press Confirm
-    B->>A: POST /api/purchase-orders (source=AI, receipt file ids)
-    A->>P: one transaction:<br/>order + lines + factor memory + rate cache
-    A-->>B: saved order (redirect to detail)
-    Note over Owner,P: raw AI output stays in<br/>ReceiptFile.extractedJson for audit
+    Owner->>B: take or pick receipt photo(s)
+    B->>U: multipart FormData (browser sets the boundary)
+    U->>U: validate type/size, convert HEIC, auto-rotate, resize
+    U->>V: store original image file
+    U->>P: insert ReceiptFile (status UPLOADED)
+    U-->>B: receipt file id(s)
+    Owner->>B: press "Extract with AI"
+    B->>X: extract request
+    X->>E: extract(image, known items / aliases / units)
+    E-->>X: strict JSON draft (zod-validated, 1 retry)
+    X->>P: save raw JSON in ReceiptFile.extractedJson (EXTRACTED)
+    X-->>B: draft: supplier, date, invoice #, lines, fees, totals
+    B->>B: review screen: match items/suppliers via names + aliases,<br/>draft "New" items/suppliers, normalize units,<br/>pre-fill stems per bunch, flag missing factors,<br/>low confidence, total mismatch, possible duplicate
+    Owner->>B: fix rows, enter stems per bunch, press Confirm
+    B->>C: confirmed draft + receipt file ids
+    C->>P: ONE transaction: new suppliers/items + aliases,<br/>order + lines (server recomputes all amounts),<br/>factor memory, source = AI, link ReceiptFile (REVIEWED)
+    C-->>B: saved order → detail page
+    Note over Owner,P: Nothing is written to business tables before Confirm.<br/>The raw AI output stays in ReceiptFile.extractedJson for audit.
 ```
 
 Key property: the AI is a **drafter**, never a writer. The confirm step runs
-the exact same server-side service as manual entry — same validation, same
-decimal math, same factor memory — so an AI mistake can only ever produce
-something a human visibly reviewed.
+the exact same server-side purchase service as manual entry — same
+validation, same decimal math, same factor memory — so an AI mistake can
+only ever produce something a human visibly reviewed.
+
+## The other main flow: product → sale → stock → profit
+
+```mermaid
+flowchart LR
+    PO["Purchase order<br/>(adds stems to stock,<br/>updates average cost)"] --> STOCK[("Book stock<br/>per item")]
+    WEB["Shop website<br/>products.json"] -->|"sync, owner selects"| PROD["Product → sizes<br/>(ProductVariant)"]
+    PROD --> REC["Recipe per size<br/>(ProductLine)"]
+    REC -->|"record sale"| SALE["Sale + SaleLines<br/>COGS snapshot"]
+    SALE -->|"consumes"| STOCK
+    WASTE["Wastage"] -->|"reduces"| STOCK
+    COUNT["Stocktake"] -->|"corrects"| STOCK
+    SALE --> REP["Reports:<br/>revenue − COGS = gross profit,<br/>wastage, stocktake loss"]
+    WASTE --> REP
+    COUNT --> REP
+```
 
 The same pattern powers the AI recipe draft (Products → Edit recipe →
 "AI suggest recipe"): a draft pre-fills the editor, rows the AI could not

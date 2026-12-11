@@ -35,10 +35,13 @@ This app turns that chaos into numbers:
 
 ### Target user
 
-The owner of a one-person retail flower shop (the project's real user:
-a California florist who buys at Chinese-language wholesale markets and
-sells on a Shopify website). Everything is usable in 简体中文 or English —
-the bilingual UI is a hard requirement, enforced by a test.
+The owner of a small retail flower shop in California (the project's real
+user). The owner buys fresh flowers from local wholesale flower markets
+(paper invoices in USD, priced per bunch), buys packaging supplies such as
+wrapping paper, ribbon and bags from Taobao stores in China (screenshots,
+paid in CNY and shipped by sea), and sells bouquets on the shop's own
+Shopify website. Everything is usable in 简体中文 or English — the
+bilingual UI is a hard requirement, enforced by a test.
 
 ### Use cases (typical week)
 
@@ -51,8 +54,11 @@ the bilingual UI is a hard requirement, enforced by a test.
    recipe); the app computes COGS from the snapshot and updates stock.
 4. **Monday morning**: check the dashboard and monthly reports — spend by
    category, margin by product, low/negative stock flagged.
-5. **Quarterly stocktake**: count shelves, confirm, and the book stock is
-   corrected with a loss report.
+5. **Wilted flowers**: record wastage (e.g. 5 roses thrown out); stock and
+   the month's wastage cost update.
+6. **Stocktake**: count the cooler and shelves, enter the counted
+   quantities, confirm — the book stock is corrected and the shortfall is
+   reported as a stocktake loss.
 
 ## Tech stack
 
@@ -66,9 +72,9 @@ the bilingual UI is a hard requirement, enforced by a test.
   `openai-compatible` (any OpenAI-compatible vision endpoint)
 - **Docker Compose** — one command runs database + migrations + app;
   a `test` profile runs the test suite in a container
-- **Tests** — Node's built-in test runner (`node --test`), 99 tests:
-  pure unit tests + database-backed suites against a dedicated
-  `florist_test` database
+- **Tests** — Node's built-in test runner (`node --test`), about 100
+  tests: pure unit tests + database-backed suites against a dedicated
+  `florist_test` database (never the development data)
 
 **Requirement: [Docker Desktop](https://www.docker.com/products/docker-desktop/)**
 (the database runs only in Docker; the app itself can run inside Docker or
@@ -154,20 +160,24 @@ Check it:
 
 The database starts **empty by design** — the seed is a deliberate step:
 
-### 3. Seed demo data (one-off, Docker)
+### 3. Seed demo data (one-off, Docker only — no Node.js needed)
+
+Open a second terminal in the project folder (or start the stack with
+`docker compose up --build -d` so the first terminal stays free), then:
 
 ```powershell
-npm run docker:seed
+docker compose run --rm migrate npm run db:seed
 ```
 
 ```bash
 # macOS / Linux — identical
-npm run docker:seed
+docker compose run --rm migrate npm run db:seed
 ```
 
-(Shorthand for `docker compose run --rm migrate npm run db:seed`. The seed
-never calls the website or any AI service — demo products, suppliers,
-purchases and sales are created locally.)
+If Node.js is installed on the host, `npm run docker:seed` is a shortcut
+for the same command. The seed is idempotent (safe to run twice) and never
+calls the website or any AI service — demo suppliers, items, purchases,
+products, sales, wastage and a stocktake are created locally.
 
 Refresh http://localhost:3000 — the dashboard now has numbers, and the
 whole demo walkthrough below works.
@@ -177,8 +187,13 @@ whole demo walkthrough below works.
 `docker compose down` keeps the data (named volumes `db_data` and
 `uploads`); `docker compose up` brings it back. **`docker compose down -v`
 deletes it** — only use `-v` when you mean it. To verify persistence:
-create a purchase, `docker compose down`, `docker compose up`, and the
-purchase is still there.
+
+```powershell
+# 1. create a purchase or a sale in the app, then:
+docker compose down
+docker compose up -d
+# 2. refresh http://localhost:3000 — the record is still there
+```
 
 ### 2b. Hybrid path (dev with hot reload)
 
@@ -208,9 +223,14 @@ npm test            # host: needs the `db` service running (docker compose up -d
 # macOS / Linux — identical
 ```
 
-…or entirely in Docker (no host Node needed):
+…or entirely in Docker (recommended — no host Node needed):
 
 ```powershell
+docker compose run --build --rm test
+```
+
+```bash
+# macOS / Linux — identical
 docker compose run --build --rm test
 ```
 
@@ -219,25 +239,55 @@ derives `florist_test` from `DATABASE_URL` (refuses to run unless the name
 contains "test"), creates + migrates + truncates it, and every suite cleans
 up its own fixture rows.
 
-## Demo walkthrough (5 minutes, seeded data)
+## Demo walkthrough (about 10 minutes, seeded data, demo mode)
 
-1. **Dashboard** (http://localhost:3000): recent orders, spend, sales and
-   low-stock summary at a glance.
+**Workflow 1 — receipt to cost per stem**
+
+1. **Dashboard** (http://localhost:3000): this month's spend, sales,
+   profit, and stock warnings at a glance.
 2. **Scan a receipt** (Purchases → Scan receipt): pick a demo scenario
-   (a USD paper receipt or a CNY Taobao screenshot — demo mode needs no
-   real photo), watch the AI extract lines, match items and pre-fill
-   conversion factors, fix anything in the review panel, press **Confirm**
-   — stock and unit costs update immediately.
-3. **Products** (Products page): open a bouquet → **Edit recipe** → see the
-   per-size material lines and the live material cost with its provenance
-   (which purchases the average comes from). Try **AI suggest recipe** on a
-   size that has none (demo mode returns a draft; nothing saves until you
-   press Save).
-4. **Record a sale** (Sales): pick product + size, save — the sale's cost
-   is snapshotted, stock is consumed, margin appears in the history table.
-5. **Reports** (Reports): by-item / by-category / by-supplier / by-product
-   / trend / single-item history — all in base currency, switch the month
-   range freely.
+   (a USD flower-market receipt or a CNY Taobao screenshot) and upload any
+   image — in demo mode the image content is not read. Press
+   **Extract with AI**. On the review screen: a known name is matched
+   through an alias, an unknown flower is drafted as a new item, and a line
+   bought by the bunch is flagged until you enter **stems per bunch**
+   (whole numbers only). Confirm is blocked until every row is valid.
+3. Press **Confirm** — the order appears in Purchases with its purchase
+   date, entry time, source "Receipt scan", stems, and cost per stem. Open
+   it to see the receipt image. For a CNY order, the month-start exchange
+   rate and the USD amount are shown.
+4. **Invalid input check**: create a manual purchase with a bunch line and
+   no stems-per-bunch, or a decimal like 12.5 — the form and the API both
+   refuse it with a clear message.
+
+**Workflow 2 — product to profit**
+
+5. **Products**: open a bouquet → **Edit recipe** on one size → each line
+   shows `quantity × average cost = line cost` (tap the unit cost to see
+   which purchases it comes from). Try **AI suggest recipe** on a size
+   without a recipe — the draft only pre-fills the editor; nothing is saved
+   until you press Save.
+6. **Sales**: record a sale of that size — the cost of goods is
+   snapshotted, and the margin appears in the sales list.
+7. **Stock**: the flowers used by the recipe went down. Record a
+   **wastage** (e.g. 5 wilted roses), then run a **stocktake** and change
+   one counted quantity — the difference is booked as a stocktake loss.
+8. **Reports**: by item / category / supplier / product, trend, and
+   cost-per-stem history — all in USD; revenue, cost of goods, gross
+   profit, wastage and stocktake loss for the month.
+
+**Persistence**: `docker compose down`, `docker compose up -d`, refresh —
+everything you created is still there.
+
+**Optional (needs internet / an API key)**
+
+- **Website sync** (Products → Sync from website): lists the products of
+  the shop's Shopify website; tick a few to import them with their sizes
+  and prices; they appear as "Needs recipe".
+- **Real AI**: set `AI_PROVIDER=openai-compatible`, `AI_API_KEY`,
+  `AI_BASE_URL` and `AI_MODEL` in `.env`, then
+  `docker compose up -d --force-recreate app`. The demo-mode badge
+  disappears and real receipt photos are read.
 
 ## Documentation
 
@@ -254,8 +304,10 @@ up its own fixture rows.
 
 - **Single-user, no accounts.** The app assumes one trusted user (the
   shop owner) on a trusted network; there is no authentication.
-- **English AI only in demo mode.** The mock provider returns fixed demo
-  scenarios; real extraction quality depends on the configured model.
+- **AI accuracy.** In demo mode the mock provider returns fixed sample
+  data and does not read the image. With a real model, extraction quality
+  depends on the model and the photo, which is why every AI result goes
+  through a human review screen before anything is saved.
 - **Book stock only.** Negative stock is allowed (it means "a purchase was
   not recorded") rather than blocked — a deliberate choice to never lose a
   sale record.
@@ -266,3 +318,12 @@ up its own fixture rows.
   from those photos (vision AI) the same way receipt scanning extracts
   purchase lines — propose draft counts per item, keep the human in the
   loop to confirm, and never save before confirmation.
+- **Shelf life and the real cost of perishables.** Fresh-cut flowers must
+  sell within about a week; unsold stems become wastage. Planned: a shelf
+  life per item, "expired stock" alerts with one-click wastage, an
+  effective cost per *sold* stem ((cost of sold + wasted stems) ÷ stems
+  sold), wastage rate per flower, and product margins after expected
+  wastage.
+- **Landed cost for overseas supplies.** Taobao orders are shipped by sea;
+  a future "shipment" record could allocate freight and duties across the
+  orders it carries.

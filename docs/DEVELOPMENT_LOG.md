@@ -5,11 +5,63 @@ real problem, weigh the options, decide, and verify with a test. This log
 records the ones a reviewer would ask about. (Formulas themselves live in
 [CALCULATIONS.md](CALCULATIONS.md); the data model in [ERD.md](ERD.md).)
 
-At the time of writing the suite has **100 tests** (`npm test`): pure unit
-tests plus database-backed suites that run against a dedicated
-`florist_test` database (never the development data).
+At the time of writing the suite has about **100 tests**
+(`docker compose run --build --rm test`): pure unit tests plus
+database-backed suites that run against a dedicated `florist_test`
+database (never the development data).
 
 ---
+
+## Part A — How the coding agent was directed
+
+The application was built with the Viber Coding Agent. I (the developer)
+did not write the code; I directed the agent, reviewed every phase, and ran
+the verification myself. The process:
+
+1. **Plan before code.** The first prompt described the problem, the user,
+   the unit-conversion requirement (bunch → stem), the bilingual UI and the
+   course requirements, and asked for architecture, schema, API list, pages
+   and a phased plan — *no code*. I reviewed the plan and sent corrections
+   before anything was built (see A1, A2 below).
+2. **One phase at a time, each with exit criteria.** Scaffold → suppliers
+   and items → manual purchases with unit conversion → receipt scanning →
+   reports → exchange rates → products, sales, stock, wastage, stocktake →
+   website product sync → documentation. Every prompt ended with "stop and
+   tell me what changed, the commands to verify, and a hand-check list; do
+   not continue until I confirm".
+3. **I verified every phase myself in Docker**: `docker compose build`,
+   `docker compose up -d`, `docker compose logs migrate`, the test suite,
+   a byte check of every new migration file, and a browser checklist —
+   including the browser DevTools Network tab when something failed. Bugs
+   went back to the agent with the exact evidence (error text, response
+   body, request headers, screenshots).
+4. **Real data, not only demo data.** I tested receipt scanning with a real
+   invoice from a local wholesaler and compared every number by hand.
+
+## Part B — Problems found in review and how they were fixed
+
+| # | Problem | How it was found | Decision / fix | Result |
+|---|---|---|---|---|
+| A1 | The first plan used SQLite | I checked the plan against the course requirements | Switched to PostgreSQL + Prisma + Docker Compose with named volumes **before** coding | Persistence after restart verified |
+| A2 | Plan weaknesses: free-text purchase units ("扎" and "bunch" would be two units), an alias-uniqueness contradiction, receipts with only a line total, no delivery fees, dates that could shift by time zone, hard deletes | Plan review | Normalized `Unit` enum + raw unit text kept, globally unique aliases, unit price **or** line total, order-level fees, `@db.Date`, deactivate instead of delete | Applied in the first migration |
+| 1 | Docker Desktop crashed ("read-only file system", database panic) | Build failures; the C: drive had only 11 GB free | Reset Docker Desktop and moved its disk image to the D: drive | Stable builds |
+| 2 | App container crash-looped: `prisma: not found`, then `Cannot find module 'effect'` | `docker compose up` logs | Instead of copying Prisma packages one by one, a separate one-off **migrate** service with full node_modules; the app image only runs `node server.js` | `migrate` exits 0, then app starts |
+| 3 | The init migration failed: "string contains embedded null" | `docker compose logs migrate`; a byte check showed the file started with `255 254` | The file had been written as UTF-16 by PowerShell redirection. Regenerated as UTF-8; rule added to `AGENTS.md`; `.gitattributes` for LF | Every later migration was byte-checked |
+| 4 | Seed failed (a bunch line without stems per bunch), then the fixed seed hung with no output | Running the seed | Pre-flight validation of all demo lines before writing; transaction usage fixed; progress logging; re-seeded from an empty database to remove partial data | Seed is idempotent and finishes |
+| 5 | **Product decision**: a florist will never prepare Excel/CSV files | Thinking about the owner's real workflow (photos of paper receipts, Taobao screenshots) | Dropped Excel/CSV import from the plan; receipt photo scanning became the main input (phone camera, HEIC, several photos, duplicate warning). Later also dropped CSV export from reports | Scope focused on the real workflow |
+| 6 | Upload always failed with `400 VALIDATION` and a generic message | Asked the agent to return field-level errors; then the DevTools Network tab showed `Content-Type: application/json` on the photo upload | FormData uploads no longer get a JSON content type; real error messages shown; a contract test sends a real multipart request | Uploads work on desktop and iPhone |
+| 7 | Real invoice (local wholesaler, 5 lines, total $200.70): attributes "50CM"/"WHITE" were treated as units, flowers drafted as supplies, the subtotal counted only the first line ($35.10), list vs. discounted price not distinguished | Compared the review screen with the paper invoice line by line | Attributes kept as variant text; flower drafts default to FLOWER / stem / bunch; subtotal includes all rows; net ("your price") used for cost, list price stored; invoice number saved. Added as a typed-in test fixture (the photo itself is **not** committed — it contains customer and card data) | Review screen shows 5 lines, $200.70, saved $22.30 |
+| 8 | Confirm returned 400, then 500 | DevTools response bodies + server logs | Chinese name made optional (one name required); aliases were being saved *before* confirm and then collided inside the transaction → nothing is written before confirm; stems per bunch required and whole numbers only | Confirm saves in one transaction |
+| 9 | After saving: source showed "Manual", invoice number missing, English supplier name stored in the Chinese field, raw ISO dates | Checking the Purchases list | Source/invoice preserved on edit; names placed by script (CJK vs. Latin) with a data fix; purchase date vs. "entered at" shown as two columns; dates formatted per language | Correct list |
+| 10 | Raw translation keys on screen (`common.units.STEM`) | Browsing in both languages | Added keys + an i18n test that fails on any missing key | No raw keys |
+| 11 | The agent's explanation multiplied the line total by stems per bunch (3 × 20 × $10 = $600 vs. the correct $30) | Reviewing the explanation before using it in the presentation | Confirmed the code was right, corrected the formula, wrote `CALCULATIONS.md`, added a test with the real line "2 bunches × $40.50, 20 stems per bunch" → $81.00, 40 stems, $2.03 per stem | Documented and tested |
+| 12 | Exchange rate was a fixed / last-used number | Owner requirement | Official month-start rate fetched server-side, cached per currency and month, manual override labelled, offline fallback | USD orders use rate 1; CNY orders auto-filled |
+| 13 | Tests were writing into the development database ("Stock Test Market", orders dated 2030) | Test records appeared in the Purchases list | Separate `florist_test` database with a name guard; cleanup script for the polluted rows | Development data stays clean |
+| 14 | Products should come from the shop's own website, but only ~10 of its 123 products matter | Owner requirement | Sync from the public Shopify `products.json`; the owner selects which products to track; "new on website" list; recipes per size; archive instead of delete | 10 products with sizes and prices |
+| 15 | Only the first size of a product had "Edit recipe"; recipe cost showed "unknown" when one material had no price | Using the products page | Edit recipe on every size; partial cost with a list of unpriced materials; each line shows quantity × unit cost with its source | Wrong prices can be traced to the purchase that caused them |
+| 16 | Fresh-environment check | Required for grading | Cloned into a new folder with a separate compose project name and followed the README exactly | Build, migrate, seed, app, persistence and tests all passed |
+
+## Part C — Design decisions in detail
 
 ### 1. Money is stored twice: original currency **and** base currency
 
@@ -28,9 +80,12 @@ tests plus database-backed suites that run against a dedicated
 
 - **Problem**: entering a CNY order needs a rate; the owner should not have
   to type one, and ad-hoc web lookups give inconsistent numbers.
-- **Found**: public Frankfurter/ECB feed publishes monthly rates; caching
-  per currency+month in the `ExchangeRate` table costs one row per month
-  and works offline after the first fetch.
+- **Found**: the public Frankfurter API serves the European Central Bank's
+  daily reference rates (no key needed). Using the rate of the first day
+  of the purchase month (or the last published day before it) gives one
+  consistent rate per month; caching per currency+month in the
+  `ExchangeRate` table costs one row per month and works offline after the
+  first fetch.
 - **Decision**: orders default to the cached month-start rate
   (`rateSource=auto`, with its publication date kept), while a manual rate
   override is always allowed (`rateSource=manual`). Network failures degrade
