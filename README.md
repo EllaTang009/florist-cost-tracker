@@ -120,14 +120,14 @@ service, no network, no key needed.
 ### 1. Get the code and create `.env`
 
 ```powershell
-git clone <your-repo-url>
+git clone https://github.com/EllaTang009/florist-cost-tracker.git
 cd florist-cost-tracker
 Copy-Item .env.example .env
 ```
 
 ```bash
 # macOS / Linux
-git clone <your-repo-url>
+git clone https://github.com/EllaTang009/florist-cost-tracker.git
 cd florist-cost-tracker
 cp .env.example .env
 ```
